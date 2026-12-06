@@ -1,0 +1,673 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>地图选点</title>
+<style>
+  html,body{margin:0;padding:0;height:100%;background:#0B0F14;overflow:hidden;
+    font-family:-apple-system,"PingFang SC","Noto Sans CJK SC","Microsoft YaHei",sans-serif;
+    color:#E8EDF2;-webkit-user-select:none;user-select:none;touch-action:none;
+    -webkit-tap-highlight-color:transparent;}
+  #cv{position:absolute;inset:0;width:100%;height:100%;display:block;background:#E9EEF2;}
+  .top{position:absolute;top:0;left:0;right:0;padding:12px 14px;display:flex;
+       align-items:flex-start;gap:8px;pointer-events:none;}
+  .badge{background:rgba(15,20,27,.86);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
+         border:1px solid rgba(255,255,255,.10);border-radius:999px;padding:7px 13px;
+         font-size:12.5px;color:#E6EDF3;font-weight:500;letter-spacing:.2px;
+         box-shadow:0 4px 16px rgba(0,0,0,.22);}
+  .badge span{color:#2EE5A8;font-weight:600;}
+  .spacer{flex:1}
+  .zoom{display:flex;flex-direction:column;gap:8px;pointer-events:auto;}
+  .zoom button{width:40px;height:40px;border-radius:12px;background:rgba(15,20,27,.88);
+       backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
+       border:1px solid rgba(255,255,255,.12);color:#E8EDF2;font-size:18px;line-height:1;
+       box-shadow:0 4px 14px rgba(0,0,0,.24);}
+  .zoom button.small{font-size:12px;font-weight:600;color:#2EE5A8;}
+  .hint{position:absolute;left:50%;transform:translateX(-50%);top:58px;font-size:12px;
+       color:#F0F6FC;background:rgba(15,20,27,.90);border:1px solid rgba(46,229,168,.35);
+       padding:7px 14px;border-radius:999px;white-space:nowrap;max-width:86vw;
+       overflow:hidden;text-overflow:ellipsis;opacity:0;transition:opacity .22s;pointer-events:none;
+       box-shadow:0 6px 20px rgba(0,0,0,.3);}
+  .hint.show{opacity:1;}
+  .panel{position:absolute;left:0;right:0;bottom:0;
+       background:rgba(15,20,27,.94);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+       border-top:1px solid rgba(255,255,255,.09);border-radius:20px 20px 0 0;
+       padding:14px 16px calc(14px + env(safe-area-inset-bottom));
+       box-shadow:0 -8px 30px rgba(0,0,0,.35);}
+  .coord{font-size:11.5px;color:#8FA3B5;margin-bottom:10px;display:flex;justify-content:space-between;
+       font-variant-numeric:tabular-nums;letter-spacing:.2px;}
+  .coord b{color:#2EE5A8;font-weight:600;}
+  .chips{display:flex;gap:7px;margin-bottom:11px;flex-wrap:nowrap;}
+  .chips button{flex:1;background:#1A232E;border:1px solid #283444;border-radius:10px;
+       color:#C5D2DF;font-size:12.5px;padding:8px 4px;font-family:inherit;white-space:nowrap;}
+  .chips button.accent{background:rgba(46,229,168,.14);border-color:#2EE5A8;color:#2EE5A8;font-weight:600;}
+  .row{display:flex;align-items:center;gap:10px;margin-bottom:12px;}
+  .row label{font-size:12.5px;color:#93A5B4;min-width:46px;}
+  .row input[type=range]{flex:1;accent-color:#2EE5A8;height:24px;}
+  .val{font-size:13px;color:#2EE5A8;min-width:40px;text-align:right;font-weight:600;
+       font-variant-numeric:tabular-nums;}
+  .acts{display:flex;gap:10px;}
+  .acts button{flex:1;border:0;border-radius:13px;padding:13px 0;font-size:15px;
+       font-family:inherit;font-weight:600;}
+  .acts .ghost{background:#1B2430;color:#B9C6D2;border:1px solid #2A3646;flex:.44;}
+  .acts .ok{background:linear-gradient(135deg,#2EE5A8,#1FC48F);color:#061D15;}
+  .acts .ok:disabled{opacity:.65;}
+</style>
+</head>
+<body>
+<canvas id="cv"></canvas>
+
+<div class="top">
+  <div class="badge"><span>高清路网</span> · 准星对准操场</div>
+  <div class="spacer"></div>
+  <div class="zoom">
+    <button id="me" title="我的位置">◎</button>
+    <button id="last" class="small" title="回到上次操场" style="display:none">上次</button>
+    <button id="zin">＋</button>
+    <button id="zout">－</button>
+  </div>
+</div>
+
+<div class="hint" id="hint"></div>
+
+<div class="panel" id="panel">
+  <div class="coord">
+    <span id="coordText">—</span>
+    <b id="perimText">400m 跑道</b>
+  </div>
+  <div class="chips">
+    <button id="btnMatch" class="accent">⚡ 自动匹配操场</button>
+    <button data-preset="400">400m</button>
+    <button data-preset="300">300m</button>
+    <button data-preset="200">200m</button>
+  </div>
+  <div class="row">
+    <label>方向角</label>
+    <input type="range" id="hd" min="0" max="359" step="1" value="0">
+    <div class="val" id="hdv">0°</div>
+  </div>
+  <div class="acts">
+    <button class="ghost" id="cancel">取消</button>
+    <button class="ok" id="ok">确定位置</button>
+  </div>
+</div>
+
+<script>
+"use strict";
+
+// ============ 常量 / 状态（仅高清高德路网，GCJ-02 坐标系） ============
+var TILE = 256;
+var cv = document.getElementById('cv');
+var g = cv.getContext('2d');
+var DPR = Math.min(3, window.devicePixelRatio || 1);
+var W = 0, H = 0, panelH = 195;
+
+var center = { lat: 39.9042, lng: 116.4074 }; // GCJ-02
+var z = 17.6;
+var heading = 0, straight = 84.39, radius = 36.8;
+var tileFail = 0;
+var VX = 0, VY = 0;
+var myPos = null;         // GCJ-02 本机位置
+var savedSpot = null;     // 上次记住的操场（WGS-84）
+var meBusy = false;
+var matchBusy = false;
+var userAdjusted = false;
+var lastMatchInfo = '';
+var pendingAutoCenter = false;
+var rafPending = false;
+var dragAccum = 0;
+var hintTimer = null;
+
+// ============ GCJ-02 转换（与 Coords.java 同源） ============
+var A = 6378245.0, EE = 0.00669342162296594323;
+function outOfChina(lat, lng) {
+  return lng < 72.004 || lng > 137.8347 || lat < 0.8293 || lat > 55.8271;
+}
+function tLat(x, y) {
+  var r = -100 + 2*x + 3*y + 0.2*y*y + 0.1*x*y + 0.2*Math.sqrt(Math.abs(x));
+  r += (20*Math.sin(6*x*Math.PI) + 20*Math.sin(2*x*Math.PI)) * 2/3;
+  r += (20*Math.sin(y*Math.PI) + 40*Math.sin(y/3*Math.PI)) * 2/3;
+  r += (160*Math.sin(y/12*Math.PI) + 320*Math.sin(y*Math.PI/30)) * 2/3;
+  return r;
+}
+function tLng(x, y) {
+  var r = 300 + x + 2*y + 0.1*x*x + 0.1*x*y + 0.1*Math.sqrt(Math.abs(x));
+  r += (20*Math.sin(6*x*Math.PI) + 20*Math.sin(2*x*Math.PI)) * 2/3;
+  r += (20*Math.sin(x*Math.PI) + 40*Math.sin(x/3*Math.PI)) * 2/3;
+  r += (150*Math.sin(x/12*Math.PI) + 300*Math.sin(x/30*Math.PI)) * 2/3;
+  return r;
+}
+function wgs2gcj(lat, lng) {
+  if (outOfChina(lat, lng)) return [lat, lng];
+  var dLat = tLat(lng - 105, lat - 35), dLng = tLng(lng - 105, lat - 35);
+  var rad = lat / 180 * Math.PI, magic = Math.sin(rad);
+  magic = 1 - EE * magic * magic;
+  var sq = Math.sqrt(magic);
+  dLat = (dLat * 180) / ((A * (1 - EE)) / (magic * sq) * Math.PI);
+  dLng = (dLng * 180) / (A / sq * Math.cos(rad) * Math.PI);
+  return [lat + dLat, lng + dLng];
+}
+function gcj2wgs(lat, lng) {
+  var wl = lat, wn = lng;
+  for (var i = 0; i < 6; i++) {
+    var p = wgs2gcj(wl, wn);
+    wl += lat - p[0];
+    wn += lng - p[1];
+  }
+  return [wl, wn];
+}
+
+// ============ Web Mercator ============
+function wpx(lat, lng, zz) {
+  var s = TILE * Math.pow(2, zz);
+  var x = (lng + 180) / 360 * s;
+  var r = lat * Math.PI / 180;
+  var y = (0.5 - Math.log((1 + Math.sin(r)) / (1 - Math.sin(r))) / (4 * Math.PI)) * s;
+  return { x: x, y: y };
+}
+function iwpx(x, y, zz) {
+  var s = TILE * Math.pow(2, zz);
+  var lng = x / s * 360 - 180;
+  var n = Math.PI - 2 * Math.PI * y / s;
+  var lat = 180 / Math.PI * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
+  return { lat: lat, lng: lng };
+}
+
+// ============ 高德 2x 高清路网瓦片（scale=2 返回 512x512 视网膜级瓦片） ============
+var cache = {};
+function tileURL(zz, x, y) {
+  var s = 1 + ((x + y) & 3);
+  return 'https://webrd0' + s + '.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=2&style=8&x='
+      + x + '&y=' + y + '&z=' + zz;
+}
+function scheduleDraw() {
+  if (rafPending) return;
+  rafPending = true;
+  requestAnimationFrame(function () {
+    rafPending = false;
+    draw();
+  });
+}
+function getTile(zz, x, y) {
+  var k = zz + '_' + x + '_' + y;
+  var e = cache[k];
+  if (e) return e;
+  var img = new Image();
+  img.onload = function () { scheduleDraw(); };
+  img.onerror = function () {
+    tileFail++;
+    if (tileFail === 4) showHint('路网瓦片加载失败，请检查网络连接');
+  };
+  img.src = tileURL(zz, x, y);
+  cache[k] = img;
+  return img;
+}
+function pruneCache() {
+  var ks = Object.keys(cache);
+  if (ks.length > 220) {
+    for (var i = 0; i < ks.length - 160; i++) delete cache[ks[i]];
+  }
+}
+
+// ============ 跑道几何 ============
+function perimeter() { return 2 * straight + 2 * Math.PI * radius; }
+function localAt(d) {
+  var P = perimeter(), arc = Math.PI * radius;
+  var t = d % P; if (t < 0) t += P;
+  if (t < straight) return [-straight / 2 + t, -radius];
+  if (t < straight + arc) {
+    var a = (t - straight) / radius;
+    return [straight / 2 + radius * Math.sin(a), -radius * Math.cos(a)];
+  }
+  if (t < 2 * straight + arc) {
+    var s = t - (straight + arc);
+    return [straight / 2 - s, radius];
+  }
+  var b = (t - 2 * straight - arc) / radius;
+  return [-straight / 2 - radius * Math.sin(b), radius * Math.cos(b)];
+}
+function mpp() { return 156543.03392 * Math.cos(center.lat * Math.PI / 180) / Math.pow(2, z); }
+function toScreen(x, y) {
+  var h = heading * Math.PI / 180, m = mpp();
+  var sx = x * Math.sin(h) + y * Math.cos(h);
+  var sy = -x * Math.cos(h) + y * Math.sin(h);
+  return [VX + sx / m, VY + sy / m];
+}
+
+function updateViewCenter() {
+  var topInset = 56;
+  var panel = document.getElementById('panel');
+  if (panel && panel.offsetHeight > 80) panelH = panel.offsetHeight;
+  var free = Math.max(120, H - topInset - panelH);
+  VX = Math.round(W / 2);
+  VY = Math.round(topInset + free / 2);
+}
+
+// ============ 绘制 ============
+function resize() {
+  W = cv.clientWidth || window.innerWidth;
+  H = cv.clientHeight || window.innerHeight;
+  DPR = Math.min(3, window.devicePixelRatio || 1);
+  cv.width = Math.round(W * DPR);
+  cv.height = Math.round(H * DPR);
+  g.setTransform(DPR, 0, 0, DPR, 0, 0);
+  g.imageSmoothingEnabled = true;
+  if (g.imageSmoothingQuality) g.imageSmoothingQuality = 'high';
+  updateViewCenter();
+  draw();
+}
+window.addEventListener('resize', resize);
+
+function draw() {
+  if (!W || !H) return;
+  // 使用四舍五入缩放级（最高 18），配合 scale=2 的 512px 瓦片实现超采样锐利渲染
+  var zt = Math.min(18, Math.max(3, Math.round(z)));
+  var sc = Math.pow(2, z - zt);
+  var c = wpx(center.lat, center.lng, zt);
+  var left = c.x - VX / sc, top = c.y - VY / sc;
+  var t0x = Math.floor(left / TILE), t1x = Math.floor((left + W / sc) / TILE);
+  var t0y = Math.floor(top / TILE), t1y = Math.floor((top + H / sc) / TILE);
+  var max = Math.pow(2, zt);
+
+  g.fillStyle = '#E9EEF2';
+  g.fillRect(0, 0, W, H);
+
+  for (var ty = Math.max(0, t0y); ty <= Math.min(max - 1, t1y); ty++) {
+    for (var tx = t0x; tx <= t1x; tx++) {
+      var x = ((tx % max) + max) % max;
+      var img = getTile(zt, x, ty);
+      if (img && img.complete && img.naturalWidth) {
+        g.drawImage(img, (tx * TILE - left) * sc, (ty * TILE - top) * sc,
+                    TILE * sc + 0.6, TILE * sc + 0.6);
+      }
+    }
+  }
+  pruneCache();
+  drawMyPos();
+  drawTrack();
+  drawCross();
+  updateCoord();
+}
+
+function screenOf(lat, lng) {
+  var p = wpx(lat, lng, z);
+  var c = wpx(center.lat, center.lng, z);
+  return { x: VX + (p.x - c.x), y: VY + (p.y - c.y) };
+}
+
+function drawMyPos() {
+  if (!myPos) return;
+  var s = screenOf(myPos.lat, myPos.lng);
+  if (s.x < -80 || s.y < -80 || s.x > W + 80 || s.y > H + 80) return;
+  var accPx = myPos.acc / mpp();
+  g.save();
+  if (accPx > 6 && accPx < 2500) {
+    g.beginPath(); g.arc(s.x, s.y, accPx, 0, Math.PI * 2);
+    g.fillStyle = 'rgba(46,134,255,.14)';
+    g.fill();
+    g.strokeStyle = 'rgba(46,134,255,.45)';
+    g.lineWidth = 1.2;
+    g.stroke();
+  }
+  g.beginPath(); g.arc(s.x, s.y, 7, 0, Math.PI * 2);
+  g.fillStyle = '#2E86FF';
+  g.fill();
+  g.lineWidth = 2.5;
+  g.strokeStyle = '#FFFFFF';
+  g.stroke();
+  g.restore();
+}
+
+window.setMyPos = function (wlat, wlng, acc, centerOn) {
+  var g2 = wgs2gcj(wlat, wlng);
+  myPos = { lat: g2[0], lng: g2[1], acc: (acc && acc > 0) ? acc : 15 };
+  meBusy = false;
+  document.getElementById('me').style.color = '#2E86FF';
+  var doCenter = centerOn || pendingAutoCenter;
+  pendingAutoCenter = false;
+  if (doCenter) {
+    center = { lat: myPos.lat, lng: myPos.lng };
+    if (z < 17.5) z = 17.5;
+    userAdjusted = false;
+    updateOkLabel();
+  }
+  draw();
+  showHint(doCenter ? '已定位到你的位置' : '已获取你的位置');
+};
+
+window.setMyPosFailed = function (msg) {
+  meBusy = false;
+  showHint(msg || '取不到定位：检查定位权限/开关');
+};
+
+window.onMatchDone = function (matched, wlat, wlng, hdg, st, rd, source, note, confirmAfter) {
+  matchBusy = false;
+  setMatchUiBusy(false);
+  if (matched) {
+    var p = wgs2gcj(wlat, wlng);
+    center = { lat: p[0], lng: p[1] };
+    heading = Math.round(hdg) % 360;
+    if (heading < 0) heading += 360;
+    straight = st;
+    radius = rd;
+    syncTrackInputs();
+    userAdjusted = true;
+    lastMatchInfo = source + ' · ' + note;
+    updateOkLabel();
+    draw();
+    showHint('已匹配 · ' + source + ' · ' + note);
+  } else {
+    showHint(note || '未识别到明显操场，保留当前尺寸');
+  }
+};
+
+function drawTrack() {
+  var P = perimeter();
+  var N = 240, i;
+  var band = 8 * 1.22 / mpp();
+
+  g.save();
+  g.lineJoin = 'round';
+  g.lineCap = 'round';
+
+  g.beginPath();
+  for (i = 0; i <= N; i++) {
+    var p = localAt(P * i / N), s = toScreen(p[0], p[1]);
+    if (i === 0) g.moveTo(s[0], s[1]); else g.lineTo(s[0], s[1]);
+  }
+  g.strokeStyle = 'rgba(16,185,129,.26)';
+  g.lineWidth = band;
+  g.stroke();
+
+  g.strokeStyle = '#0D9668';
+  g.lineWidth = Math.max(2.0, 2.2 / mpp() * 1.1);
+  g.setLineDash([]);
+  g.stroke();
+
+  g.beginPath();
+  for (i = 0; i <= N; i++) {
+    var q = localAt(P * i / N), t = toScreen(q[0], q[1]);
+    if (i === 0) g.moveTo(t[0], t[1]); else g.lineTo(t[0], t[1]);
+  }
+  g.strokeStyle = 'rgba(255,255,255,.82)';
+  g.lineWidth = 1.4;
+  g.setLineDash([6, 6]);
+  g.stroke();
+  g.setLineDash([]);
+
+  var a = localAt(0), a2 = localAt(0.4);
+  var p1 = toScreen(a[0], a[1]), p2 = toScreen(a2[0], a2[1]);
+  var dx = p2[0] - p1[0], dy = p2[1] - p1[1], L = Math.hypot(dx, dy) || 1;
+  var nx = -dy / L, ny = dx / L, half = band / 2;
+  g.beginPath();
+  g.moveTo(p1[0] - nx * half, p1[1] - ny * half);
+  g.lineTo(p1[0] + nx * half, p1[1] + ny * half);
+  g.strokeStyle = '#F59E0B';
+  g.lineWidth = 2.6;
+  g.stroke();
+  g.restore();
+}
+
+function drawCross() {
+  var cx = VX, cy = VY;
+  g.save();
+  g.strokeStyle = 'rgba(255,255,255,.85)';
+  g.lineWidth = 3.2;
+  g.beginPath(); g.moveTo(cx - 15, cy); g.lineTo(cx + 15, cy);
+  g.moveTo(cx, cy - 15); g.lineTo(cx, cy + 15); g.stroke();
+  g.strokeStyle = '#EF4444';
+  g.lineWidth = 1.8;
+  g.beginPath(); g.moveTo(cx - 15, cy); g.lineTo(cx + 15, cy);
+  g.moveTo(cx, cy - 15); g.lineTo(cx, cy + 15); g.stroke();
+  g.beginPath(); g.arc(cx, cy, 8.5, 0, Math.PI * 2); g.stroke();
+  g.restore();
+}
+
+function updateCoord() {
+  document.getElementById('coordText').textContent =
+      center.lat.toFixed(5) + ', ' + center.lng.toFixed(5) + ' · z' + z.toFixed(1);
+  document.getElementById('perimText').textContent = '周长 ' + Math.round(perimeter()) + 'm';
+}
+
+function syncTrackInputs() {
+  var hd = document.getElementById('hd');
+  var hdv = document.getElementById('hdv');
+  hd.value = heading;
+  hdv.textContent = heading + '°';
+}
+
+function updateOkLabel() {
+  var okBtn = document.getElementById('ok');
+  if (matchBusy) {
+    okBtn.textContent = '正在匹配操场…';
+    okBtn.disabled = true;
+  } else {
+    okBtn.disabled = false;
+    okBtn.textContent = userAdjusted ? '确定位置' : '确定并自动匹配';
+  }
+}
+
+function setMatchUiBusy(busy) {
+  document.getElementById('btnMatch').disabled = busy;
+  document.getElementById('btnMatch').textContent = busy ? '识别中…' : '⚡ 自动匹配操场';
+  updateOkLabel();
+}
+
+// ============ 交互 ============
+var lastSingle = null, lastDist = 0, lastMid = null;
+
+function touches(e) {
+  var out = [];
+  for (var i = 0; i < e.touches.length; i++) {
+    out.push({ x: e.touches[i].clientX, y: e.touches[i].clientY });
+  }
+  return out;
+}
+
+function shiftBy(dxPx, dyPx) {
+  var p = wpx(center.lat, center.lng, z);
+  center = iwpx(p.x - dxPx, p.y - dyPx, z);
+  dragAccum += Math.hypot(dxPx, dyPx);
+  if (dragAccum > 18 && userAdjusted) {
+    userAdjusted = false;
+    lastMatchInfo = '';
+    updateOkLabel();
+  }
+}
+
+cv.addEventListener('touchstart', function (e) {
+  e.preventDefault();
+  var t = touches(e);
+  dragAccum = 0;
+  if (t.length === 1) { lastSingle = t[0]; lastDist = 0; }
+  else if (t.length >= 2) {
+    lastSingle = null;
+    lastDist = Math.hypot(t[0].x - t[1].x, t[0].y - t[1].y);
+    lastMid = { x: (t[0].x + t[1].x) / 2, y: (t[0].y + t[1].y) / 2 };
+  }
+}, { passive: false });
+
+cv.addEventListener('touchmove', function (e) {
+  e.preventDefault();
+  var t = touches(e);
+  if (t.length >= 2) {
+    var d = Math.hypot(t[0].x - t[1].x, t[0].y - t[1].y);
+    var mid = { x: (t[0].x + t[1].x) / 2, y: (t[0].y + t[1].y) / 2 };
+    if (lastDist > 0 && d > 0) {
+      var dz = Math.log(d / lastDist) / Math.LN2;
+      z = Math.max(3, Math.min(18.8, z + dz));
+    }
+    if (lastMid) shiftBy(mid.x - lastMid.x, mid.y - lastMid.y);
+    lastDist = d; lastMid = mid;
+    draw();
+  } else if (t.length === 1 && lastSingle) {
+    shiftBy(t[0].x - lastSingle.x, t[0].y - lastSingle.y);
+    lastSingle = t[0];
+    draw();
+  }
+}, { passive: false });
+
+cv.addEventListener('touchend', function (e) {
+  if (e.touches.length === 0) { lastSingle = null; lastDist = 0; lastMid = null; }
+}, { passive: false });
+
+cv.addEventListener('wheel', function (e) {
+  e.preventDefault();
+  z = Math.max(3, Math.min(18.8, z - e.deltaY * 0.0022));
+  draw();
+}, { passive: false });
+
+document.getElementById('zin').onclick = function () { z = Math.min(18.8, z + 0.6); draw(); };
+document.getElementById('zout').onclick = function () { z = Math.max(3, z - 0.6); draw(); };
+
+var hd = document.getElementById('hd'), hdv = document.getElementById('hdv');
+hd.addEventListener('input', function () {
+  heading = parseInt(hd.value, 10) || 0;
+  hdv.textContent = heading + '°';
+  userAdjusted = true;
+  updateOkLabel();
+  draw();
+});
+
+var presetBtns = document.querySelectorAll('[data-preset]');
+for (var pi = 0; pi < presetBtns.length; pi++) {
+  presetBtns[pi].onclick = function () {
+    var p = this.getAttribute('data-preset');
+    if (p === '400') { straight = 84.39; radius = 36.8; }
+    else if (p === '300') { straight = 60.0; radius = 28.65; }
+    else if (p === '200') { straight = 40.0; radius = 19.1; }
+    syncTrackInputs();
+    userAdjusted = true;
+    lastMatchInfo = p + 'm 标准跑道';
+    updateOkLabel();
+    draw();
+    showHint('已切换为 ' + p + 'm 标准跑道');
+  };
+}
+
+function triggerMatch(confirmAfter) {
+  if (matchBusy) return;
+  matchBusy = true;
+  setMatchUiBusy(true);
+  showHint('正在快速识别操场大小与方向…');
+  var out = gcj2wgs(center.lat, center.lng);
+  try {
+    And.autoMatch(out[0], out[1], heading, straight, radius, z, 'road', confirmAfter);
+  } catch (e) {
+    matchBusy = false;
+    setMatchUiBusy(false);
+    if (confirmAfter) {
+      try { And.onPick(out[0], out[1], heading, straight, radius, z, 'road', ''); } catch (err) {}
+    } else {
+      showHint('自动匹配接口不可用');
+    }
+  }
+}
+
+document.getElementById('btnMatch').onclick = function () {
+  triggerMatch(false);
+};
+
+document.getElementById('me').onclick = function () {
+  if (meBusy) return;
+  meBusy = true;
+  pendingAutoCenter = true;
+  showHint('正在定位…');
+  try {
+    And.requestMyLocation();
+  } catch (e) {
+    meBusy = false;
+    pendingAutoCenter = false;
+    showHint('定位接口不可用');
+  }
+};
+
+document.getElementById('last').onclick = function () {
+  if (!savedSpot) return;
+  var p = wgs2gcj(savedSpot.wlat, savedSpot.wlng);
+  center = { lat: p[0], lng: p[1] };
+  heading = savedSpot.heading;
+  straight = savedSpot.straight;
+  radius = savedSpot.radius;
+  z = savedSpot.z || 17.6;
+  syncTrackInputs();
+  userAdjusted = true;
+  updateOkLabel();
+  draw();
+  showHint('已回到上次保存的操场');
+};
+
+document.getElementById('cancel').onclick = function () {
+  try { And.onCancel(); } catch (err) {}
+};
+
+document.getElementById('ok').onclick = function () {
+  if (matchBusy) return;
+  if (!userAdjusted) {
+    triggerMatch(true);
+    return;
+  }
+  var out = gcj2wgs(center.lat, center.lng);
+  try {
+    And.onPick(out[0], out[1], heading, straight, radius, z, 'road', lastMatchInfo);
+  } catch (err) {}
+};
+
+function showHint(msg) {
+  var h = document.getElementById('hint');
+  h.textContent = msg;
+  h.className = 'hint show';
+  if (hintTimer) clearTimeout(hintTimer);
+  hintTimer = setTimeout(function () { h.className = 'hint'; }, 3800);
+}
+
+// ============ 初始化（URL 传入的经纬度一律为 WGS-84） ============
+(function init() {
+  var q = {};
+  var s = (location.search || '').replace(/^\?/, '');
+  if (s) s.split('&').forEach(function (kv) {
+    var i = kv.indexOf('=');
+    if (i > 0) q[decodeURIComponent(kv.slice(0, i))] = decodeURIComponent(kv.slice(i + 1));
+  });
+
+  var la = parseFloat(q.lat), lo = parseFloat(q.lng);
+  if (isFinite(la) && isFinite(lo)) {
+    var g0 = wgs2gcj(la, lo);
+    center = { lat: g0[0], lng: g0[1] };
+  } else {
+    var gd = wgs2gcj(39.9042, 116.4074);
+    center = { lat: gd[0], lng: gd[1] };
+  }
+  if (isFinite(parseFloat(q.z))) z = Math.max(3, Math.min(18.8, parseFloat(q.z)));
+  if (isFinite(parseFloat(q.heading))) {
+    heading = Math.round(parseFloat(q.heading)) % 360;
+    if (heading < 0) heading += 360;
+  }
+  if (isFinite(parseFloat(q.straight))) straight = parseFloat(q.straight);
+  if (isFinite(parseFloat(q.radius))) radius = parseFloat(q.radius);
+  syncTrackInputs();
+
+  var hasSaved = (q.saved === '1');
+  if (hasSaved && isFinite(la) && isFinite(lo)) {
+    savedSpot = { wlat: la, wlng: lo, heading: heading, straight: straight, radius: radius, z: z };
+    document.getElementById('last').style.display = 'block';
+    userAdjusted = true;
+  } else if (Math.abs(la - 39.9042) < 1e-4 && Math.abs(lo - 116.4074) < 1e-4) {
+    pendingAutoCenter = true;
+  }
+  updateOkLabel();
+
+  resize();
+  setTimeout(function () {
+    showHint(hasSaved
+      ? '已定位到上次操场；拖到新操场点确定自动匹配大小'
+      : '红十字对准操场中心，点确定即可自动匹配大小');
+  }, 300);
+  setTimeout(function () {
+    try { And.requestMyLocation(); } catch (e) {}
+  }, 600);
+})();
+</script>
+</body>
+</html>

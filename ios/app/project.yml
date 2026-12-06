@@ -1,0 +1,31 @@
+name: CampusRun
+options:
+  bundleIdPrefix: com.yg
+  deploymentTarget:
+    iOS: "15.0"
+  xcodeVersion: "15.4"
+settings:
+  base:
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    SWIFT_VERSION: "5.0"
+    DEVELOPMENT_TEAM: ""
+    CODE_SIGN_STYLE: Automatic
+targets:
+  CampusRun:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources
+      - path: Resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.yg.campusrun.ios
+        PRODUCT_NAME: CampusRun
+        INFOPLIST_KEY_CFBundleDisplayName: CampusRun
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
+        INFOPLIST_KEY_NSCameraUsageDescription: 用于校园乐跑网页人脸识别打卡
+        INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: 用于在地图选点时定位当前操场位置
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon

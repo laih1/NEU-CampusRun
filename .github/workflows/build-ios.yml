@@ -1,0 +1,50 @@
+name: Build CampusRun iOS IPA
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'ios/app/**'
+      - '.github/workflows/build-ios.yml'
+
+jobs:
+  build-ipa:
+    runs-on: macos-14
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        working-directory: ios/app
+        run: xcodegen generate
+
+      - name: Build unsigned Release app
+        working-directory: ios/app
+        run: |
+          xcodebuild \
+            -project CampusRun.xcodeproj \
+            -scheme CampusRun \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Package unsigned IPA
+        working-directory: ios/app
+        run: |
+          mkdir -p Payload
+          cp -r build/Build/Products/Release-iphoneos/CampusRun.app Payload/
+          zip -r CampusRun-v1.0-unsigned.ipa Payload
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CampusRun-v1.0-unsigned-ipa
+          path: ios/app/CampusRun-v1.0-unsigned.ipa
+          retention-days: 30

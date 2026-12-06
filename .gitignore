@@ -1,0 +1,39 @@
+# Local toolchains & downloaded archives (never commit)
+/tools/
+/dl/
+/xposed/
+
+# Signing keys & secrets (never commit)
+/keys/
+*.keystore
+*.jks
+*.p12
+*.mobileprovision
+
+# Build outputs & release binaries (upload via GitHub Releases)
+/build/
+/dist/
+*.apk
+*.ipa
+*.aab
+*.dex
+*.class
+*.jar
+*.zip
+build.log
+
+# iOS Xcode generated files
+/ios/app/*.xcodeproj/
+/ios/app/build/
+/ios/app/Payload/
+xcuserdata/
+DerivedData/
+
+# OS & IDE files
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/
+*.swp
+*.log
