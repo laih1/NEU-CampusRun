@@ -4,6 +4,9 @@
 // @version      1.0.0
 // @description  iOS Safari 专用：逆时针操场轨迹模拟定位 + 摄像头点位过滤 + 配速距离控制
 // @author       CampusRun
+// @homepageURL  https://github.com/laih1/NEU-CampusRun
+// @updateURL    https://raw.githubusercontent.com/laih1/NEU-CampusRun/main/ios/safari/CampusRun-iOS.user.js
+// @downloadURL  https://raw.githubusercontent.com/laih1/NEU-CampusRun/main/ios/safari/CampusRun-iOS.user.js
 // @match        https://webvpn.neu.edu.cn/https/*/bdlp_h5_fitness_test/*
 // @match        https://webvpn.neu.edu.cn/*
 // @match        https://tybzhtypt.neu.edu.cn/bdlp_h5_fitness_test/*
@@ -1362,7 +1365,8 @@
             '<p style="margin:0 0 10px;">1. 本插件仅限学习研究与测试用途，请遵守学校相关规章制度，合理合规使用，因违规使用造成的一切后果由本人自行承担。</p>' +
             '<p style="margin:0 0 10px;">2. 隐私说明：本插件不会读取、记录或上传你的校园网账号与密码，所有设置仅保存在本机浏览器本地。</p>' +
             '<p style="margin:0 0 10px;">3. 点位过滤：每个跑区请至少保留 2 个可用摄像头点位，否则系统会判定不在跑区内。</p>' +
-            '<p style="margin:0;">4. 使用流程：先在第一页点悬浮球选好操场、配速、距离与点位过滤，点「完成设置并锁位」，再点网页「开始乐跑」进入地图页；进入地图页后再点网页「开始乐跑」正式逆时针起跑。</p>' +
+            '<p style="margin:0 0 10px;">4. 使用流程：先在第一页点悬浮球选好操场、配速、距离与点位过滤，点「完成设置并锁位」，再点网页「开始乐跑」进入地图页；进入地图页后再点网页「开始乐跑」正式逆时针起跑。</p>' +
+            '<p style="margin:0;">5. 开源仓库与更新：<a href="https://github.com/laih1/NEU-CampusRun" target="_blank" rel="noopener noreferrer" style="color:#0E7490;font-weight:700;text-decoration:underline;">github.com/laih1/NEU-CampusRun</a></p>' +
           '</div>' +
           '<button id="cr-guide-ok" style="width:100%;margin-top:16px;padding:12px 0;border:none;border-radius:13px;background:#EDBA37;color:#FFFFFF;font-size:15px;font-weight:800;cursor:pointer;">我已知晓，开始使用</button>' +
         '</div>';

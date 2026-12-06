@@ -1695,7 +1695,8 @@ public class MainActivity extends Activity {
             public void run() {
                 String riskMsg = "1. 本应用仅限学习研究与测试用途，请遵守学校相关规章制度，合理合规使用，因违规使用造成的一切后果由本人自行承担。\n\n"
                         + "2. 隐私说明：本应用不会读取、记录或上传你的校园网账号与密码，网页登录态仅由系统浏览器保存在本机应用私有目录并已禁用系统备份。\n\n"
-                        + "3. 点位过滤说明：每个跑区请至少保留 2 个可用摄像头点位，否则系统会判定不在跑区内。";
+                        + "3. 点位过滤说明：每个跑区请至少保留 2 个可用摄像头点位，否则系统会判定不在跑区内。\n\n"
+                        + "4. 开源仓库与最新版获取：https://github.com/laih1/NEU-CampusRun";
 
                 showStyledDialog("安全与隐私说明", riskMsg, "我已知晓，查看教程", null, false, new Runnable() {
                     @Override
@@ -1856,7 +1857,8 @@ public class MainActivity extends Activity {
                 loc,
                 mock,
                 "电池优化白名单 · 后台运行必开",
-                "查看使用教程与安全提示"
+                "查看使用教程与安全提示",
+                "开源仓库与更新 · GitHub"
         };
         showStyledListDialog("环境与帮助", items, new OnListClick() {
             @Override
@@ -1865,6 +1867,13 @@ public class MainActivity extends Activity {
                 else if (which == 1) openDevSettings();
                 else if (which == 2) openBatterySettings();
                 else if (which == 3) showRiskThenGuideDialogs();
+                else if (which == 4) {
+                    try {
+                        startActivity(new Intent(Intent.ACTION_VIEW,
+                                Uri.parse("https://github.com/laih1/NEU-CampusRun/releases")));
+                    } catch (Throwable ignored) {
+                    }
+                }
             }
         });
     }

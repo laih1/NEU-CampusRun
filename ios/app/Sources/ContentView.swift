@@ -92,6 +92,11 @@ struct ContentView: View {
                             .font(.subheadline)
                             .foregroundColor(Color(hex: 0x3F4756))
                             .fixedSize(horizontal: false, vertical: true)
+                        if let repoUrl = URL(string: "https://github.com/laih1/NEU-CampusRun/releases") {
+                            Link("开源仓库与更新：github.com/laih1/NEU-CampusRun", destination: repoUrl)
+                                .font(.caption.bold())
+                                .foregroundColor(Color(hex: 0x0E7490))
+                        }
                         Button(action: { guideSeen = true }) {
                             Text("我已知晓，开始使用")
                                 .font(.subheadline.bold())
