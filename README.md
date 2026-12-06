@@ -81,7 +81,7 @@ CampusRun 是一套跨平台田径场轨迹模拟与网页点位过滤工具，�
 
 ---
 
-### 二、iOS Safari 油猴脚本版使用教程（推荐，免自签、永不过期）
+### 二、iOS Safari 油猴脚本版使用教程（推荐，免自签）
 
 脚本文件：[ios/safari/CampusRun-iOS.user.js](ios/safari/CampusRun-iOS.user.js)
 
@@ -105,14 +105,10 @@ CampusRun 是一套跨平台田径场轨迹模拟与网页点位过滤工具，�
 
 ---
 
-### 三、iOS 独立 App 版（`.ipa` 安装与使用详细教程）
+### 三、iOS 独立 App 版（不推荐，较为麻烦）
 
 #### 第 1 步：获取 `.ipa` 安装包
-- **方式 A（最简单）**：直接在本仓库右侧 **Releases** 页面下载已经打包好的 `CampusRun-v1.0-unsigned.ipa`。
-- **方式 B（自己云端免费打包，无需 Mac）**：
-  1. 点击本仓库右上角 **Fork** 复制一份到你自己的 GitHub 账号；
-  2. 打开你仓库顶部的 **Actions** → 左侧点 **Build CampusRun iOS IPA** → 右侧点 **Run workflow**；
-  3. 等待约 2–3 分钟变为绿色勾号后，点进本次运行记录，拉到页面最底部 **Artifacts**，下载并解压得到 `CampusRun-v1.0-unsigned.ipa`。
+- 直接在本仓库右侧 **Releases** 页面下载已经打包好的 `CampusRun-v1.0-unsigned.ipa`。
 
 #### 第 2 步：把 `.ipa` 安装到 iPhone（使用 Sideloadly 自签）
 iOS 无法像安卓一样直接点开安装包，普通未越狱 iPhone 请按下面步骤用 **Sideloadly** 安装：
