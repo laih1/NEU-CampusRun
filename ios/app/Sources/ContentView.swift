@@ -144,7 +144,7 @@ struct ContentView: View {
         }
     }
 
-    private let spotCardHexes: [UInt] = [0x4AD7D1, 0xEDBA37, 0xFE4A49]
+    private let spotCardHexes: [UInt32] = [0x4AD7D1, 0xEDBA37, 0xFE4A49]
 
     private var spotCard: some View {
         cardShell(title: "操场位置", subtitle: store.activeSpot?.name ?? "未设置", expanded: $expandSpot) {
