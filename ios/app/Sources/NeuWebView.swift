@@ -104,11 +104,19 @@ struct NeuBrowserScreen: View {
                         .fixedSize(horizontal: false, vertical: true)
                     Button(action: {
                         showNetworkChoice = false
-                        loadUrl(urlWebVpn)
-                        noticeIsCampus = false
-                        showNoUrlNotice = true
-                        noticeCountdown = 3
-                        startNoticeCountdown()
+                        let savedVpn = !store.lastNeuRunUrlWebVpn.isEmpty
+                            ? store.lastNeuRunUrlWebVpn
+                            : (store.lastNeuRunUrl.lowercased().contains("webvpn.neu.edu.cn") ? store.lastNeuRunUrl : "")
+                        if !savedVpn.isEmpty {
+                            store.showToast("正在自动进入校园乐跑")
+                            loadUrl(savedVpn)
+                        } else {
+                            loadUrl(urlWebVpn)
+                            noticeIsCampus = false
+                            showNoUrlNotice = true
+                            noticeCountdown = 3
+                            startNoticeCountdown()
+                        }
                     }) {
                         Text("校外网 · WebVPN · 推荐")
                             .font(.subheadline.bold())
@@ -120,11 +128,19 @@ struct NeuBrowserScreen: View {
                     }
                     Button(action: {
                         showNetworkChoice = false
-                        loadUrl(urlDirect)
-                        noticeIsCampus = true
-                        showNoUrlNotice = true
-                        noticeCountdown = 3
-                        startNoticeCountdown()
+                        let savedCampus = !store.lastNeuRunUrlCampus.isEmpty
+                            ? store.lastNeuRunUrlCampus
+                            : (!store.lastNeuRunUrl.isEmpty && !store.lastNeuRunUrl.lowercased().contains("webvpn.neu.edu.cn") ? store.lastNeuRunUrl : "")
+                        if !savedCampus.isEmpty {
+                            store.showToast("正在自动进入校园乐跑")
+                            loadUrl(savedCampus)
+                        } else {
+                            loadUrl(urlDirect)
+                            noticeIsCampus = true
+                            showNoUrlNotice = true
+                            noticeCountdown = 3
+                            startNoticeCountdown()
+                        }
                     }) {
                         Text("校园网 · 一号通")
                             .font(.subheadline.bold())
@@ -416,6 +432,11 @@ struct NeuWebViewRepresentable: UIViewRepresentable {
             if url.contains("bdlp_h5_fitness_test") || url.contains("tybzhtypt.neu.edu.cn") {
                 DispatchQueue.main.async {
                     self.store.lastNeuRunUrl = url
+                    if url.lowercased().contains("webvpn.neu.edu.cn") {
+                        self.store.lastNeuRunUrlWebVpn = url
+                    } else {
+                        self.store.lastNeuRunUrlCampus = url
+                    }
                 }
                 let kw = targetZoneKeyword()
                 if !kw.isEmpty {

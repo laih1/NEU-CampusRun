@@ -63,6 +63,8 @@ public class NeuBrowserActivity extends Activity {
     private static final String TAG = "NeuBrowser";
     private static final String PREFS = "campusrun_prefs";
     private static final String K_LAST_RUN_URL = "last_neu_run_url";
+    private static final String K_LAST_RUN_URL_WEBVPN = "last_neu_run_url_webvpn";
+    private static final String K_LAST_RUN_URL_CAMPUS = "last_neu_run_url_campus";
     private static final String K_RF_EXCLUDE = "rf_exclude";
     private static final String K_RF_OFF = "rf_off";
     private static final String MOCK_OP = "android:mock_location";
@@ -828,7 +830,34 @@ public class NeuBrowserActivity extends Activity {
                     }
                 });
             }
+            // 若已记住校外 WebVPN 乐跑网址，登录完回到 WebVPN 门户页时自动跳转过去（6 秒防循环）
+            String savedVpn = getSavedRunUrl(false);
+            if (savedVpn != null && (lower.contains("webvpn.neu.edu.cn/m/portal")
+                    || lower.contains("webvpn.neu.edu.cn/portal")
+                    || lower.endsWith("webvpn.neu.edu.cn/")
+                    || lower.endsWith("webvpn.neu.edu.cn"))) {
+                long now = System.currentTimeMillis();
+                if (now - lastAutoJumpMs > 6000L) {
+                    lastAutoJumpMs = now;
+                    Toast.makeText(this, "登录成功 · 正在自动进入校园乐跑", Toast.LENGTH_SHORT).show();
+                    view.loadUrl(savedVpn);
+                }
+            }
         }
+    }
+
+    private String getSavedRunUrl(boolean isCampus) {
+        String key = isCampus ? K_LAST_RUN_URL_CAMPUS : K_LAST_RUN_URL_WEBVPN;
+        String u = sp.getString(key, null);
+        if (u != null && isTrustedNeuHost(u) && (u.contains("bdlp_h5_fitness_test") || u.contains("tybzhtypt"))) {
+            return u;
+        }
+        String legacy = sp.getString(K_LAST_RUN_URL, null);
+        if (legacy != null && isTrustedNeuHost(legacy) && (legacy.contains("bdlp_h5_fitness_test") || legacy.contains("tybzhtypt"))) {
+            boolean legIsVpn = legacy.toLowerCase(Locale.US).contains("webvpn.neu.edu.cn");
+            if (isCampus != legIsVpn) return legacy;
+        }
+        return null;
     }
 
     private static boolean isTrustedNeuHost(String url) {
@@ -854,7 +883,11 @@ public class NeuBrowserActivity extends Activity {
     private void rememberIfRunPage(String url) {
         if (!isTrustedNeuHost(url)) return;
         if (url.contains("bdlp_h5_fitness_test") || url.contains("tybzhtypt.neu.edu.cn")) {
-            sp.edit().putString(K_LAST_RUN_URL, url).apply();
+            boolean isVpn = url.toLowerCase(Locale.US).contains("webvpn.neu.edu.cn");
+            sp.edit()
+                    .putString(K_LAST_RUN_URL, url)
+                    .putString(isVpn ? K_LAST_RUN_URL_WEBVPN : K_LAST_RUN_URL_CAMPUS, url)
+                    .apply();
         }
     }
 
@@ -1118,8 +1151,14 @@ public class NeuBrowserActivity extends Activity {
             @Override
             public void onClick(View v) {
                 dlg.dismiss();
-                if (web != null) web.loadUrl(URL_WEBVPN);
-                showNoSavedUrlNoticeDialog(false);
+                String savedVpn = getSavedRunUrl(false);
+                if (savedVpn != null) {
+                    Toast.makeText(NeuBrowserActivity.this, "正在自动进入校园乐跑", Toast.LENGTH_SHORT).show();
+                    if (web != null) web.loadUrl(savedVpn);
+                } else {
+                    if (web != null) web.loadUrl(URL_WEBVPN);
+                    showNoSavedUrlNoticeDialog(false);
+                }
             }
         });
         box.addView(btnOff, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)));
@@ -1136,8 +1175,14 @@ public class NeuBrowserActivity extends Activity {
             @Override
             public void onClick(View v) {
                 dlg.dismiss();
-                if (web != null) web.loadUrl(URL_DIRECT);
-                showNoSavedUrlNoticeDialog(true);
+                String savedCampus = getSavedRunUrl(true);
+                if (savedCampus != null) {
+                    Toast.makeText(NeuBrowserActivity.this, "正在自动进入校园乐跑", Toast.LENGTH_SHORT).show();
+                    if (web != null) web.loadUrl(savedCampus);
+                } else {
+                    if (web != null) web.loadUrl(URL_DIRECT);
+                    showNoSavedUrlNoticeDialog(true);
+                }
             }
         });
         LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
@@ -1278,7 +1323,11 @@ public class NeuBrowserActivity extends Activity {
                             Toast.makeText(NeuBrowserActivity.this, "未找到可用的系统浏览器", Toast.LENGTH_SHORT).show();
                         }
                     } else if (idx == 3) {
-                        sp.edit().remove(K_LAST_RUN_URL).apply();
+                        sp.edit()
+                                .remove(K_LAST_RUN_URL)
+                                .remove(K_LAST_RUN_URL_WEBVPN)
+                                .remove(K_LAST_RUN_URL_CAMPUS)
+                                .apply();
                         web.loadUrl(URL_WEBVPN);
                     } else if (idx == 4) {
                         try {

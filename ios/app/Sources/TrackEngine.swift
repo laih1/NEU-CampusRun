@@ -102,6 +102,8 @@ final class RunStore: ObservableObject {
     @Published var webTriggerStart: Bool = true { didSet { persist() } }
     @Published var rfExclude: Set<String> = [] { didSet { persist() } }
     @Published var lastNeuRunUrl: String = "" { didSet { persist() } }
+    @Published var lastNeuRunUrlWebVpn: String = "" { didSet { persist() } }
+    @Published var lastNeuRunUrlCampus: String = "" { didSet { persist() } }
 
     @Published var isRunning: Bool = false
     @Published var isStandby: Bool = false
@@ -443,6 +445,8 @@ final class RunStore: ObservableObject {
         if ud.object(forKey: "cr_web_trigger") != nil { webTriggerStart = ud.bool(forKey: "cr_web_trigger") }
         if let arr = ud.stringArray(forKey: "cr_rf_exclude") { rfExclude = Set(arr) }
         lastNeuRunUrl = ud.string(forKey: "cr_last_neu_url") ?? ""
+        lastNeuRunUrlWebVpn = ud.string(forKey: "cr_last_neu_url_webvpn") ?? ""
+        lastNeuRunUrlCampus = ud.string(forKey: "cr_last_neu_url_campus") ?? ""
     }
 
     private func persist() {
@@ -458,5 +462,7 @@ final class RunStore: ObservableObject {
         ud.set(webTriggerStart, forKey: "cr_web_trigger")
         ud.set(Array(rfExclude), forKey: "cr_rf_exclude")
         ud.set(lastNeuRunUrl, forKey: "cr_last_neu_url")
+        ud.set(lastNeuRunUrlWebVpn, forKey: "cr_last_neu_url_webvpn")
+        ud.set(lastNeuRunUrlCampus, forKey: "cr_last_neu_url_campus")
     }
 }
