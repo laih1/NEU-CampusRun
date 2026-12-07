@@ -457,7 +457,7 @@ struct NeuWebViewRepresentable: UIViewRepresentable {
                           var tx=(el.innerText||'').replace(/\\s+/g,'');
                           if(tx.indexOf('当前跑区')>=0&&tx.length<lLen){lbl=el;lLen=tx.length;}
                         }
-                        if(!lbl){if(tries<6)setTimeout(run,550);return;}
+                        if(!lbl){if(tries<20)setTimeout(run,600);return;}
                         var row=lbl;
                         for(var up=0;up<4&&row.parentElement;up++){
                           var ct0=(row.innerText||'').replace(/\\s+/g,'');
