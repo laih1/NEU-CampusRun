@@ -208,12 +208,19 @@ public class NeuBrowserActivity extends Activity {
             contentFrame.addView(web, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-            ui.postDelayed(new Runnable() {
-                @Override
-                public void run() {
-                    if (!isFinishing()) showNetworkChoiceDialog();
-                }
-            }, 150L);
+            // 默认直接走校外 WebVPN 路线；若当前在校园网，加载后会自动检测并切换校园网一号通
+            String savedVpn = getSavedRunUrl(false);
+            if (savedVpn != null) {
+                web.loadUrl(savedVpn);
+            } else {
+                web.loadUrl(URL_WEBVPN);
+                ui.postDelayed(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (!isFinishing()) showNoSavedUrlNoticeDialog(false);
+                    }
+                }, 260L);
+            }
         } catch (Throwable e) {
             Log.e(TAG, "WebView init failed", e);
             TextView err = new TextView(this);
@@ -812,10 +819,12 @@ public class NeuBrowserActivity extends Activity {
 
         // 校园网环境下打开 WebVPN 会显示「校园网用户无需使用WebVPN」，自动切到校园网直连入口
         if (lower.contains("webvpn.neu.edu.cn")) {
+            final String savedCampus = getSavedRunUrl(true);
+            final String campusTarget = (savedCampus != null) ? savedCampus : URL_DIRECT;
             String checkCampusJs = "(function(){"
                     + "var t=(document.body&&document.body.innerText)||'';"
                     + "if(t.indexOf('无需使用WebVPN')>=0||t.indexOf('仅用于我校师生在校外登录')>=0){"
-                    + "  location.replace('" + URL_DIRECT + "');"
+                    + "  location.replace('" + campusTarget + "');"
                     + "  return 'CAMPUS_REDIRECT';"
                     + "}"
                     + "return 'OK';"
@@ -825,7 +834,12 @@ public class NeuBrowserActivity extends Activity {
                     @Override
                     public void onReceiveValue(String value) {
                         if (value != null && value.contains("CAMPUS_REDIRECT")) {
-                            Toast.makeText(NeuBrowserActivity.this, "检测到校园网 · 已自动切换一号通门户", Toast.LENGTH_SHORT).show();
+                            Toast.makeText(NeuBrowserActivity.this,
+                                    savedCampus != null ? "检测到校园网 · 正在进入校园乐跑" : "检测到校园网 · 已自动切换一号通门户",
+                                    Toast.LENGTH_SHORT).show();
+                            if (savedCampus == null && !isFinishing()) {
+                                showNoSavedUrlNoticeDialog(true);
+                            }
                         }
                     }
                 });
@@ -1139,6 +1153,7 @@ public class NeuBrowserActivity extends Activity {
                 .setView(box)
                 .setCancelable(false)
                 .create();
+        activeNoticeDlg = dlg;
 
         Button btnOff = new Button(this);
         btnOff.setText("校外网 · WebVPN · 推荐");
@@ -1196,7 +1211,12 @@ public class NeuBrowserActivity extends Activity {
         }
     }
 
+    private AlertDialog activeNoticeDlg = null;
+
     private void showNoSavedUrlNoticeDialog(boolean isCampus) {
+        if (activeNoticeDlg != null && activeNoticeDlg.isShowing()) {
+            try { activeNoticeDlg.dismiss(); } catch (Throwable ignored) {}
+        }
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setBackground(roundStroke(C_DIALOG, 20f, C_BORDER));
@@ -1242,6 +1262,7 @@ public class NeuBrowserActivity extends Activity {
                 .setView(box)
                 .setCancelable(false)
                 .create();
+        activeNoticeDlg = dlg;
 
         btnOk.setOnClickListener(new View.OnClickListener() {
             @Override

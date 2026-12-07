@@ -9,7 +9,6 @@ struct NeuBrowserScreen: View {
     @State private var showPortalMenu = false
     @State private var floatExpanded = false
     @State private var floatOffset = CGSize.zero
-    @State private var showNetworkChoice = true
     @State private var showCheckInConfirm = false
     @State private var showNoUrlNotice = false
     @State private var noticeIsCampus = false
@@ -90,76 +89,20 @@ struct NeuBrowserScreen: View {
                 .shadow(color: Color.black.opacity(0.2), radius: 20, y: 8)
                 .padding(.horizontal, 24)
             }
-            // 进入网页先询问当前是否使用校园网，直接打开对应入口
-            if showNetworkChoice {
-                Color.black.opacity(0.52)
-                    .ignoresSafeArea()
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("选择当前网络环境")
-                        .font(.headline.bold())
-                        .foregroundColor(Color(hex: 0x1F242D))
-                    Text("请选择你当前是否连接校园网，应用将直接打开对应入口。首次进入门户登录后，点击一号通内校园乐跑即可。")
-                        .font(.subheadline)
-                        .foregroundColor(Color(hex: 0x3F4756))
-                        .fixedSize(horizontal: false, vertical: true)
-                    Button(action: {
-                        showNetworkChoice = false
-                        let savedVpn = !store.lastNeuRunUrlWebVpn.isEmpty
-                            ? store.lastNeuRunUrlWebVpn
-                            : (store.lastNeuRunUrl.lowercased().contains("webvpn.neu.edu.cn") ? store.lastNeuRunUrl : "")
-                        if !savedVpn.isEmpty {
-                            store.showToast("正在自动进入校园乐跑")
-                            loadUrl(savedVpn)
-                        } else {
-                            loadUrl(urlWebVpn)
-                            noticeIsCampus = false
-                            showNoUrlNotice = true
-                            noticeCountdown = 3
-                            startNoticeCountdown()
-                        }
-                    }) {
-                        Text("校外网 · WebVPN · 推荐")
-                            .font(.subheadline.bold())
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 12)
-                            .background(Color(hex: 0xEDBA37))
-                            .foregroundColor(.white)
-                            .cornerRadius(12)
-                    }
-                    Button(action: {
-                        showNetworkChoice = false
-                        let savedCampus = !store.lastNeuRunUrlCampus.isEmpty
-                            ? store.lastNeuRunUrlCampus
-                            : (!store.lastNeuRunUrl.isEmpty && !store.lastNeuRunUrl.lowercased().contains("webvpn.neu.edu.cn") ? store.lastNeuRunUrl : "")
-                        if !savedCampus.isEmpty {
-                            store.showToast("正在自动进入校园乐跑")
-                            loadUrl(savedCampus)
-                        } else {
-                            loadUrl(urlDirect)
-                            noticeIsCampus = true
-                            showNoUrlNotice = true
-                            noticeCountdown = 3
-                            startNoticeCountdown()
-                        }
-                    }) {
-                        Text("校园网 · 一号通")
-                            .font(.subheadline.bold())
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 12)
-                            .background(Color(hex: 0x4AD7D1))
-                            .foregroundColor(.white)
-                            .cornerRadius(12)
-                    }
-                }
-                .padding(20)
-                .background(Color.white)
-                .cornerRadius(20)
-                .shadow(color: Color.black.opacity(0.2), radius: 22, y: 10)
-                .padding(.horizontal, 24)
-            }
         }
         .onAppear {
-            showNetworkChoice = true
+            let savedVpn = !store.lastNeuRunUrlWebVpn.isEmpty
+                ? store.lastNeuRunUrlWebVpn
+                : (store.lastNeuRunUrl.lowercased().contains("webvpn.neu.edu.cn") ? store.lastNeuRunUrl : "")
+            if !savedVpn.isEmpty {
+                loadUrl(savedVpn)
+            } else {
+                loadUrl(urlWebVpn)
+                noticeIsCampus = false
+                showNoUrlNotice = true
+                noticeCountdown = 3
+                startNoticeCountdown()
+            }
         }
         .alert("扫脸打卡提示", isPresented: $showCheckInConfirm) {
             Button("取消", role: .cancel) {}
@@ -505,12 +448,16 @@ struct NeuWebViewRepresentable: UIViewRepresentable {
                     webView.evaluateJavaScript(syncJs, completionHandler: nil)
                 }
             } else if url.lowercased().contains("webvpn.neu.edu.cn") {
-                // 校园网环境下打开 WebVPN 会提示无需使用 WebVPN，自动切到校园网一号通门户
-                let js = "(function(){var t=(document.body&&document.body.innerText)||'';if(t.indexOf('无需使用WebVPN')>=0||t.indexOf('仅用于我校师生在校外登录')>=0){location.replace('https://portal.neu.edu.cn');return true;}return false;})();"
+                // 校园网环境下打开 WebVPN 会提示无需使用 WebVPN，自动切到校园网一号通门户或已记住的校园网乐跑页
+                let savedCampus = !store.lastNeuRunUrlCampus.isEmpty
+                    ? store.lastNeuRunUrlCampus
+                    : (!store.lastNeuRunUrl.isEmpty && !store.lastNeuRunUrl.lowercased().contains("webvpn.neu.edu.cn") ? store.lastNeuRunUrl : "")
+                let targetCampus = savedCampus.isEmpty ? "https://portal.neu.edu.cn" : savedCampus
+                let js = "(function(){var t=(document.body&&document.body.innerText)||'';if(t.indexOf('无需使用WebVPN')>=0||t.indexOf('仅用于我校师生在校外登录')>=0){location.replace('\(targetCampus)');return true;}return false;})();"
                 webView.evaluateJavaScript(js) { res, _ in
                     if let redirected = res as? Bool, redirected {
                         DispatchQueue.main.async {
-                            self.store.showToast("检测到校园网 · 已自动切换一号通门户")
+                            self.store.showToast(savedCampus.isEmpty ? "检测到校园网 · 已自动切换一号通门户" : "检测到校园网 · 正在进入校园乐跑")
                         }
                     }
                 }
