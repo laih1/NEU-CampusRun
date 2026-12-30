@@ -40,11 +40,11 @@ jobs:
         run: |
           mkdir -p Payload
           cp -r build/Build/Products/Release-iphoneos/CampusRun.app Payload/
-          zip -r CampusRun-v1.0-unsigned.ipa Payload
+          zip -r CampusRun-v1.1-unsigned.ipa Payload
 
       - name: Upload IPA artifact
         uses: actions/upload-artifact@v4
         with:
-          name: CampusRun-v1.0-unsigned-ipa
-          path: ios/app/CampusRun-v1.0-unsigned.ipa
+          name: CampusRun-v1.1-unsigned-ipa
+          path: ios/app/CampusRun-v1.1-unsigned.ipa
           retention-days: 30

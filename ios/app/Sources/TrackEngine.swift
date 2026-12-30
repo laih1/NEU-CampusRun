@@ -625,7 +625,7 @@ final class RunStore: ObservableObject {
     }
 
     // MARK: - 自动检查更新
-    static let currentAppVersion = "1.2"
+    static let currentAppVersion = "1.1"
 
     func checkForUpdate(silent: Bool) {
         let ts = Int(Date().timeIntervalSince1970 / 60)
@@ -657,7 +657,7 @@ final class RunStore: ObservableObject {
                 return
             }
             var req = URLRequest(url: u, timeoutInterval: 4.5)
-            req.setValue("CampusRun/1.2", forHTTPHeaderField: "User-Agent")
+            req.setValue("CampusRun/1.1", forHTTPHeaderField: "User-Agent")
             URLSession.shared.dataTask(with: req) { data, _, _ in
                 if let data = data,
                    let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -672,7 +672,7 @@ final class RunStore: ObservableObject {
         }
         if let u = URL(string: apiUrl) {
             var req = URLRequest(url: u, timeoutInterval: 4.5)
-            req.setValue("CampusRun/1.2", forHTTPHeaderField: "User-Agent")
+            req.setValue("CampusRun/1.1", forHTTPHeaderField: "User-Agent")
             req.setValue("application/json", forHTTPHeaderField: "Accept")
             URLSession.shared.dataTask(with: req) { data, _, _ in
                 if let data = data,
