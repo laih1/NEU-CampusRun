@@ -1050,11 +1050,11 @@
       return;
     }
 
-    // 悬浮控制球（Track Clay 陶红渐变）
+    // 悬浮控制球（Apple Maps 极简白瓷圆钮 + Track Clay 三线滑块）
     var fab = document.createElement('div');
     fab.id = 'cr-ios-fab';
-    fab.style.cssText = 'position:fixed;right:14px;bottom:110px;width:52px;height:52px;border-radius:26px;z-index:2147483645;background:linear-gradient(135deg,#C84B31,#9F3520);box-shadow:0 6px 20px rgba(200,75,49,.38);display:flex;align-items:center;justify-content:center;cursor:pointer;touch-action:none;user-select:none;';
-    fab.innerHTML = '<svg width="28" height="28" viewBox="0 0 24 24" fill="none"><rect x="3" y="5" width="18" height="6" rx="3" stroke="#fff" stroke-width="2"/><circle cx="15" cy="8" r="2" fill="#fff"/><rect x="3" y="13" width="18" height="6" rx="3" stroke="#fff" stroke-width="2"/><circle cx="9" cy="16" r="2" fill="#fff"/></svg>';
+    fab.style.cssText = 'position:fixed;right:14px;bottom:110px;width:50px;height:50px;border-radius:25px;z-index:2147483645;background:rgba(255,255,255,0.96);border:1px solid #DDD8CE;box-shadow:0 4px 14px rgba(24,24,27,.14);display:flex;align-items:center;justify-content:center;cursor:pointer;touch-action:none;user-select:none;';
+    fab.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke-linecap="round"><line x1="4" y1="6.5" x2="12.5" y2="6.5" stroke="#C84B31" stroke-width="2"/><line x1="16.5" y1="6.5" x2="20" y2="6.5" stroke="#C84B31" stroke-width="2"/><circle cx="14.5" cy="6.5" r="2" fill="#FFF" stroke="#C84B31" stroke-width="2"/><line x1="4" y1="12" x2="7.5" y2="12" stroke="#18181B" stroke-width="2"/><line x1="11.5" y1="12" x2="20" y2="12" stroke="#18181B" stroke-width="2"/><circle cx="9.5" cy="12" r="2" fill="#FFF" stroke="#18181B" stroke-width="2"/><line x1="4" y1="17.5" x2="11.5" y2="17.5" stroke="#C84B31" stroke-width="2"/><line x1="15.5" y1="17.5" x2="20" y2="17.5" stroke="#C84B31" stroke-width="2"/><circle cx="13.5" cy="17.5" r="2" fill="#FFF" stroke="#C84B31" stroke-width="2"/></svg>';
     document.body.appendChild(fab);
 
     // 拖拽支持

@@ -62,7 +62,8 @@ struct NeuBrowserScreen: View {
                         store: store,
                         webViewRef: $webViewRef,
                         canGoBack: $webCanGoBack,
-                        estimatedProgress: $webProgress
+                        estimatedProgress: $webProgress,
+                        showNoUrlBanner: $showNoUrlBanner
                     )
                 }
                 .background(TrackClay.surface)
@@ -111,14 +112,19 @@ struct NeuBrowserScreen: View {
             }
         }
         .onAppear {
+            let preferCampus = store.lastRouteCampus
+            let savedCampus = !store.lastNeuRunUrlCampus.isEmpty
+                ? store.lastNeuRunUrlCampus
+                : (!store.lastNeuRunUrl.isEmpty && !store.lastNeuRunUrl.lowercased().contains("webvpn.neu.edu.cn") ? store.lastNeuRunUrl : "")
             let savedVpn = !store.lastNeuRunUrlWebVpn.isEmpty
                 ? store.lastNeuRunUrlWebVpn
                 : (store.lastNeuRunUrl.lowercased().contains("webvpn.neu.edu.cn") ? store.lastNeuRunUrl : "")
-            if !savedVpn.isEmpty {
-                loadUrl(savedVpn)
+            let target = preferCampus ? savedCampus : savedVpn
+            if !target.isEmpty {
+                loadUrl(target)
             } else {
-                loadUrl(urlWebVpn)
-                noticeIsCampus = false
+                loadUrl(preferCampus ? urlDirect : urlWebVpn)
+                noticeIsCampus = preferCampus
                 showNoUrlBanner = true
             }
         }
@@ -166,10 +172,16 @@ struct NeuBrowserScreen: View {
             .accessibilityLabel("刷新网页")
 
             Menu {
-                Button("WebVPN 入口") { loadUrl(urlWebVpn) }
-                Button("校园网直连入口") { loadUrl(urlDirect) }
                 if !store.lastNeuRunUrl.isEmpty {
-                    Button("上次乐跑页面") { loadUrl(store.lastNeuRunUrl) }
+                    Button("直达上次乐跑页") { loadUrl(store.lastNeuRunUrl) }
+                }
+                Button("校外 WebVPN 入口") {
+                    store.lastRouteCampus = false
+                    loadUrl(urlWebVpn)
+                }
+                Button("校园网一号通入口") {
+                    store.lastRouteCampus = true
+                    loadUrl(urlDirect)
                 }
             } label: {
                 Text("入口 ▾")
@@ -283,12 +295,13 @@ struct NeuBrowserScreen: View {
             Button(action: { withAnimation(.spring(response: 0.25)) { floatExpanded.toggle() } }) {
                 ZStack {
                     Circle()
-                        .fill(TrackClay.primary)
+                        .fill(TrackClay.surface.opacity(0.96))
                         .frame(width: 50, height: 50)
-                        .shadow(color: TrackClay.primary.opacity(0.32), radius: 8, y: 4)
+                        .overlay(Circle().stroke(TrackClay.border, lineWidth: 1))
+                        .shadow(color: Color.black.opacity(0.14), radius: 8, y: 3)
                     Image(systemName: floatExpanded ? "xmark" : "slider.horizontal.3")
-                        .font(.system(size: 19, weight: .bold))
-                        .foregroundColor(.white)
+                        .font(.system(size: 19, weight: .semibold))
+                        .foregroundColor(floatExpanded ? TrackClay.ink : TrackClay.primary)
                 }
             }
             .accessibilityLabel(floatExpanded ? "收起悬浮控制面板" : "展开悬浮控制面板")
@@ -329,9 +342,10 @@ struct NeuWebViewRepresentable: UIViewRepresentable {
     @Binding var webViewRef: WKWebView?
     @Binding var canGoBack: Bool
     @Binding var estimatedProgress: Double
+    @Binding var showNoUrlBanner: Bool
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(store: store, canGoBack: $canGoBack, estimatedProgress: $estimatedProgress)
+        Coordinator(store: store, canGoBack: $canGoBack, estimatedProgress: $estimatedProgress, showNoUrlBanner: $showNoUrlBanner)
     }
 
     func makeUIView(context: Context) -> WKWebView {
@@ -383,13 +397,31 @@ struct NeuWebViewRepresentable: UIViewRepresentable {
         let store: RunStore
         @Binding var canGoBack: Bool
         @Binding var estimatedProgress: Double
+        @Binding var showNoUrlBanner: Bool
         private var progressObs: NSKeyValueObservation?
         private var backObs: NSKeyValueObservation?
+        private var autoJumpCount = 0
+        private var lastAutoJumpDate: Date = .distantPast
+        private var didNetworkFallback = false
 
-        init(store: RunStore, canGoBack: Binding<Bool>, estimatedProgress: Binding<Double>) {
+        init(store: RunStore, canGoBack: Binding<Bool>, estimatedProgress: Binding<Double>, showNoUrlBanner: Binding<Bool>) {
             self.store = store
             self._canGoBack = canGoBack
             self._estimatedProgress = estimatedProgress
+            self._showNoUrlBanner = showNoUrlBanner
+        }
+
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+            guard !didNetworkFallback, let failed = webView.url?.absoluteString.lowercased() else { return }
+            if !failed.contains("webvpn.neu.edu.cn") && (failed.contains("portal.neu.edu.cn") || failed.contains("tybzhtypt.neu.edu.cn")) {
+                didNetworkFallback = true
+                DispatchQueue.main.async {
+                    self.store.lastRouteCampus = false
+                    self.store.showToast("当前不在校园网 · 已自动切换校外 WebVPN")
+                    let target = !self.store.lastNeuRunUrlWebVpn.isEmpty ? self.store.lastNeuRunUrlWebVpn : "https://webvpn.neu.edu.cn/"
+                    if let u = URL(string: target) { webView.load(URLRequest(url: u)) }
+                }
+            }
         }
 
         func observe(_ webView: WKWebView) {
@@ -492,12 +524,21 @@ struct NeuWebViewRepresentable: UIViewRepresentable {
             let url = u.absoluteString
             injectAutoLoginIfNeeded(webView, url: url)
             if url.contains("bdlp_h5_fitness_test") || url.contains("tybzhtypt.neu.edu.cn") {
+                autoJumpCount = 0
+                didNetworkFallback = false
+                let isVpn = url.lowercased().contains("webvpn.neu.edu.cn")
+                let isDeepSub = url.contains("#/") && !url.hasSuffix("#/") && !url.contains("#/home") && !url.contains("#/index")
                 DispatchQueue.main.async {
-                    self.store.lastNeuRunUrl = url
-                    if url.lowercased().contains("webvpn.neu.edu.cn") {
-                        self.store.lastNeuRunUrlWebVpn = url
-                    } else {
-                        self.store.lastNeuRunUrlCampus = url
+                    self.showNoUrlBanner = false
+                    self.store.lastRouteCampus = !isVpn
+                    let existing = isVpn ? self.store.lastNeuRunUrlWebVpn : self.store.lastNeuRunUrlCampus
+                    if existing.isEmpty || !isDeepSub {
+                        self.store.lastNeuRunUrl = url
+                        if isVpn {
+                            self.store.lastNeuRunUrlWebVpn = url
+                        } else {
+                            self.store.lastNeuRunUrlCampus = url
+                        }
                     }
                 }
                 let kw = targetZoneKeyword()
@@ -567,7 +608,8 @@ struct NeuWebViewRepresentable: UIViewRepresentable {
                     webView.evaluateJavaScript(syncJs, completionHandler: nil)
                 }
             } else if url.lowercased().contains("webvpn.neu.edu.cn") {
-                // 校园网环境下打开 WebVPN 会提示无需使用 WebVPN，自动切到校园网一号通门户或已记住的校园网乐跑页
+                let lower = url.lowercased()
+                // 1. 校园网环境下打开 WebVPN 会提示无需使用 WebVPN，自动切到校园网入口并记住偏好
                 let savedCampus = !store.lastNeuRunUrlCampus.isEmpty
                     ? store.lastNeuRunUrlCampus
                     : (!store.lastNeuRunUrl.isEmpty && !store.lastNeuRunUrl.lowercased().contains("webvpn.neu.edu.cn") ? store.lastNeuRunUrl : "")
@@ -576,8 +618,37 @@ struct NeuWebViewRepresentable: UIViewRepresentable {
                 webView.evaluateJavaScript(js) { res, _ in
                     if let redirected = res as? Bool, redirected {
                         DispatchQueue.main.async {
-                            self.store.showToast(savedCampus.isEmpty ? "检测到校园网 · 已自动切换一号通门户" : "检测到校园网 · 正在进入校园乐跑")
+                            self.store.lastRouteCampus = true
+                            self.store.showToast(savedCampus.isEmpty ? "检测到校园网 · 已自动切换一号通门户" : "检测到校园网 · 正在直达校园乐跑")
                         }
+                        return
+                    }
+                    // 2. WebVPN 登录完成回到门户页：若有已记住的乐跑入口且未超 2 次，自动直达
+                    let savedVpn = !self.store.lastNeuRunUrlWebVpn.isEmpty
+                        ? self.store.lastNeuRunUrlWebVpn
+                        : (self.store.lastNeuRunUrl.lowercased().contains("webvpn.neu.edu.cn") ? self.store.lastNeuRunUrl : "")
+                    if !savedVpn.isEmpty && self.autoJumpCount < 2
+                        && (lower.contains("webvpn.neu.edu.cn/m/portal") || lower.contains("webvpn.neu.edu.cn/portal") || lower.hasSuffix("webvpn.neu.edu.cn/") || lower.hasSuffix("webvpn.neu.edu.cn"))
+                        && Date().timeIntervalSince(self.lastAutoJumpDate) > 4.0 {
+                        self.lastAutoJumpDate = Date()
+                        self.autoJumpCount += 1
+                        DispatchQueue.main.async {
+                            self.store.showToast("登录成功 · 正在直达校园乐跑")
+                            if let u = URL(string: savedVpn) { webView.load(URLRequest(url: u)) }
+                        }
+                    }
+                }
+            } else if url.lowercased().contains("portal.neu.edu.cn") && !isNeuLoginUrl(url) {
+                // 3. 校园网一号通登录完成后：若有已记住的校园网乐跑入口，自动直达
+                let savedCampus = !store.lastNeuRunUrlCampus.isEmpty
+                    ? store.lastNeuRunUrlCampus
+                    : (!store.lastNeuRunUrl.isEmpty && !store.lastNeuRunUrl.lowercased().contains("webvpn.neu.edu.cn") ? store.lastNeuRunUrl : "")
+                if !savedCampus.isEmpty && autoJumpCount < 2 && Date().timeIntervalSince(lastAutoJumpDate) > 4.0 {
+                    lastAutoJumpDate = Date()
+                    autoJumpCount += 1
+                    DispatchQueue.main.async {
+                        self.store.showToast("登录成功 · 正在直达校园乐跑")
+                        if let u = URL(string: savedCampus) { webView.load(URLRequest(url: u)) }
                     }
                 }
             }
