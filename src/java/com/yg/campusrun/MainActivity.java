@@ -27,11 +27,14 @@ import android.provider.Settings;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.TextWatcher;
+import android.text.method.LinkMovementMethod;
+import android.text.util.Linkify;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -115,7 +118,6 @@ public class MainActivity extends Activity {
     private static final String K_AUTO_JUMP = "auto_jump_web";
     private static final String K_ASKED_START_SETUP = "asked_start_setup_v20b";
     private static final String K_WEB_TRIGGER = "web_trigger_start";
-    private static final String K_WEB_LITE = "web_lite_mode";
     private static final String K_REMEMBER_LOGIN = "remember_login";
     private static final String K_HAS_SAVED = "has_saved_playground";
     private static final String K_MAP_ZOOM = "map_zoom";
@@ -128,13 +130,12 @@ public class MainActivity extends Activity {
     private static final String MOCK_OP = "android:mock_location";
 
     // ---------------- 控件 ----------------
+    private LinearLayout homePage, settingsPage;
     private TrackView trackView;
-    private TextView tvSummary, tvEnvPill;
+    private TextView tvSummary, tvEnvPill, tvSettingsEnvBadge;
 
-    // 操场折叠卡片
-    private TextView tvSpotToggle;
+    // 操场卡片
     private LinearLayout spotBody, spotListBox;
-    private boolean spotExpanded = true;
     private Button btnPickMap;
 
     // 点位过滤折叠卡片
@@ -152,10 +153,8 @@ public class MainActivity extends Activity {
     private Button btnSp1, btnSp2, btnSp3;
     private Button btnDist1, btnDist2, btnDist3, btnDist5, btnDistFree;
 
-    // 应用设置折叠卡片
-    private TextView tvAppToggle, tvAutoJumpBtn, tvWebTriggerBtn, tvWebLiteBtn, tvRememberLoginBtn, tvClearLoginBtn, tvCheckUpdateBtn;
-    private LinearLayout appBody;
-    private boolean appExpanded = false;
+    // 独立设置页控件
+    private TextView tvAutoJumpBtn, tvWebTriggerBtn, tvRememberLoginBtn, tvClearLoginBtn, tvCheckUpdateBtn;
 
     // 底部固定两栏
     private Button btnStart, btnOpenWeb;
@@ -170,7 +169,6 @@ public class MainActivity extends Activity {
     private double curSpeedMs = 2.56;
     private boolean autoJumpWeb = true;
     private boolean webTriggerStart = true;
-    private boolean webLiteMode = false;
     private boolean rememberLogin = true;
     private final Set<String> excludedCams = new HashSet<String>();
     private boolean rfOff = false;
@@ -234,7 +232,7 @@ public class MainActivity extends Activity {
         refreshRunUi();
 
         if (!sp.getBoolean(K_GUIDE_SHOWN, false)) {
-            showRiskThenGuideDialogs();
+            showRiskThenGuideDialogs(true);
         } else if (!hasFineLocation()) {
             requestNeededPermissions();
         }
@@ -277,6 +275,28 @@ public class MainActivity extends Activity {
     public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
         super.onRequestPermissionsResult(code, perms, results);
         if (code == REQ_PERM) refreshStatus();
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (settingsPage != null && settingsPage.getVisibility() == View.VISIBLE) {
+            closeSettingsPage();
+            return;
+        }
+        super.onBackPressed();
+    }
+
+    private void openSettingsPage() {
+        if (homePage != null) homePage.setVisibility(View.GONE);
+        if (settingsPage != null) settingsPage.setVisibility(View.VISIBLE);
+        refreshStatus();
+        refreshAppSettingsUi();
+    }
+
+    private void closeSettingsPage() {
+        if (settingsPage != null) settingsPage.setVisibility(View.GONE);
+        if (homePage != null) homePage.setVisibility(View.VISIBLE);
+        refreshStatus();
     }
 
     // ================================================================
@@ -412,8 +432,11 @@ public class MainActivity extends Activity {
         box.addView(text(title, 17f, C_TEXT, true));
 
         ScrollView sv = new ScrollView(this);
-        TextView tvM = text(message, 13.5f, 0xFF3F4756, false);
+        TextView tvM = text(message, 13.5f, C_SUB, false);
         tvM.setLineSpacing(dp(3), 1f);
+        Linkify.addLinks(tvM, Linkify.WEB_URLS);
+        tvM.setLinkTextColor(C_MAIN);
+        tvM.setMovementMethod(LinkMovementMethod.getInstance());
         sv.addView(tvM);
         LinearLayout.LayoutParams svLp = new LinearLayout.LayoutParams(MP, WC);
         svLp.topMargin = dp(12);
@@ -449,64 +472,6 @@ public class MainActivity extends Activity {
         if (dlg.getWindow() != null) {
             dlg.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         }
-    }
-
-    private void showCountdownDialog(String title, String message, final String posLabel,
-                                     final int waitSec, final Runnable onPos) {
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setBackground(roundStroke(C_DIALOG, 20f, C_BORDER));
-        box.setPadding(dp(20), dp(20), dp(20), dp(16));
-
-        box.addView(text(title, 17f, C_ERR, true));
-
-        ScrollView sv = new ScrollView(this);
-        TextView tvM = text(message, 13.5f, 0xFF3F4756, false);
-        tvM.setLineSpacing(dp(3), 1f);
-        sv.addView(tvM);
-        LinearLayout.LayoutParams svLp = new LinearLayout.LayoutParams(MP, WC);
-        svLp.topMargin = dp(12);
-        svLp.bottomMargin = dp(18);
-        box.addView(sv, svLp);
-
-        final AlertDialog dlg = new AlertDialog.Builder(this).setView(box).setCancelable(false).create();
-        final Button bPos = chipBtn("请仔细阅读 · " + waitSec + " 秒后可确定", false);
-        bPos.setEnabled(false);
-        bPos.setTextColor(C_SUB);
-        bPos.setBackground(round(C_CHIP, 12f));
-        bPos.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                dlg.dismiss();
-                if (onPos != null) onPos.run();
-            }
-        });
-        box.addView(bPos, new LinearLayout.LayoutParams(MP, dp(44)));
-
-        final int[] left = new int[]{Math.max(1, waitSec)};
-        final Runnable tick = new Runnable() {
-            @Override
-            public void run() {
-                if (!dlg.isShowing()) return;
-                left[0]--;
-                if (left[0] <= 0) {
-                    bPos.setEnabled(true);
-                    bPos.setText(posLabel);
-                    bPos.setTypeface(Typeface.DEFAULT_BOLD);
-                    bPos.setTextColor(0xFFFFFFFF);
-                    bPos.setBackground(round(C_MAIN, 12f));
-                } else {
-                    bPos.setText("请仔细阅读 · " + left[0] + " 秒后可确定");
-                    ui.postDelayed(this, 1000L);
-                }
-            }
-        };
-
-        dlg.show();
-        if (dlg.getWindow() != null) {
-            dlg.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-        }
-        ui.postDelayed(tick, 1000L);
     }
 
     private interface OnListClick {
@@ -705,9 +670,13 @@ public class MainActivity extends Activity {
     }
 
     private void buildUi() {
+        FrameLayout rootStack = new FrameLayout(this);
+        rootStack.setBackgroundColor(C_BG);
+
         LinearLayout outer = new LinearLayout(this);
         outer.setOrientation(LinearLayout.VERTICAL);
         outer.setBackgroundColor(C_BG);
+        homePage = outer;
 
         ScrollView sv = new ScrollView(this);
         sv.setBackgroundColor(C_BG);
@@ -718,21 +687,15 @@ public class MainActivity extends Activity {
         content.setPadding(dp(16), dp(10), dp(16), dp(16));
         sv.addView(content, new ScrollView.LayoutParams(MP, WC));
 
-        // 顶部品牌栏（Apple 极简风标题 + 状态胶囊）
+        // 顶部品牌栏（极简标题 + 独立设置页入口）
         LinearLayout brandBar = hrow();
-        brandBar.setPadding(dp(4), dp(4), dp(4), dp(8));
-        LinearLayout titleCol = new LinearLayout(this);
-        titleCol.setOrientation(LinearLayout.VERTICAL);
-        titleCol.addView(text("CampusRun", 22f, C_TEXT, true));
-        TextView tvVerSub = text("v" + UpdateManager.getCurrentVersionName(this) + " · 精准卫星跑道 · 拟真轨迹", 11.5f, C_SUB, false);
-        tvVerSub.setPadding(0, dp(2), 0, 0);
-        titleCol.addView(tvVerSub);
-        brandBar.addView(titleCol, new LinearLayout.LayoutParams(0, WC, 1f));
+        brandBar.setPadding(dp(4), dp(4), dp(2), dp(8));
+        brandBar.addView(text("CampusRun", 22f, C_TEXT, true), new LinearLayout.LayoutParams(0, WC, 1f));
 
-        tvEnvPill = text("● 就绪", 12f, C_GREEN, true);
-        tvEnvPill.setBackground(ripple(round(C_GREEN_BG, 99f)));
-        tvEnvPill.setPadding(dp(12), dp(6), dp(12), dp(6));
-        tvEnvPill.setContentDescription("环境状态与帮助菜单");
+        tvEnvPill = text("设置", 13f, C_TEXT, true);
+        tvEnvPill.setBackground(ripple(roundStroke(C_SURFACE, 99f, C_BORDER)));
+        tvEnvPill.setPadding(dp(14), dp(7), dp(14), dp(7));
+        tvEnvPill.setContentDescription("打开设置与环境检测");
         brandBar.addView(tvEnvPill);
         content.addView(brandBar);
 
@@ -751,13 +714,9 @@ public class MainActivity extends Activity {
         previewCard.addView(tvSummary, sumLp);
         content.addView(previewCard);
 
-        // 3. 操场位置卡片（仅保留列表选择 + 自动匹配）
+        // 2. 操场位置卡片（单行横排选择）
         LinearLayout spotCard = card();
-        LinearLayout spotHead = hrow();
-        spotHead.addView(text("操场位置", 14.5f, C_TEXT, true), new LinearLayout.LayoutParams(0, WC, 1f));
-        tvSpotToggle = text("收起 ▴", 12f, C_SUB, false);
-        spotHead.addView(tvSpotToggle);
-        spotCard.addView(spotHead);
+        spotCard.addView(text("操场位置", 14.5f, C_TEXT, true));
 
         spotBody = new LinearLayout(this);
         spotBody.setOrientation(LinearLayout.VERTICAL);
@@ -789,16 +748,6 @@ public class MainActivity extends Activity {
 
         spotCard.addView(spotBody);
         content.addView(spotCard);
-
-        spotHead.setContentDescription("展开或收起操场位置");
-        spotHead.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                spotExpanded = !spotExpanded;
-                spotBody.setVisibility(spotExpanded ? View.VISIBLE : View.GONE);
-                tvSpotToggle.setText(spotExpanded ? "收起 ▴" : "展开 ▾");
-            }
-        });
 
         // 4. 点位过滤卡片（浑南 / 五四 / 五五）
         LinearLayout rfCard = card();
@@ -923,157 +872,6 @@ public class MainActivity extends Activity {
             }
         });
 
-        // 6. 应用设置卡片（可展开/收起）
-        LinearLayout appCard = card();
-        LinearLayout appHead = hrow();
-        appHead.addView(text("应用设置", 14.5f, C_TEXT, true), new LinearLayout.LayoutParams(0, WC, 1f));
-        tvAppToggle = text("展开 ▾", 12f, C_SUB, false);
-        appHead.addView(tvAppToggle);
-        appCard.addView(appHead);
-
-        appBody = new LinearLayout(this);
-        appBody.setOrientation(LinearLayout.VERTICAL);
-        appBody.setPadding(0, dp(10), 0, 0);
-        appBody.setVisibility(View.GONE);
-
-        // 选项 1：开始乐跑自动跳转网页
-        LinearLayout jumpRow = hrow();
-        jumpRow.setBackground(ripple(round(C_SURFACE, 10f)));
-        jumpRow.setPadding(dp(2), dp(4), dp(2), dp(4));
-        LinearLayout jumpCol = new LinearLayout(this);
-        jumpCol.setOrientation(LinearLayout.VERTICAL);
-        jumpCol.addView(text("开始乐跑自动跳转网页", 13.5f, C_TEXT, false));
-        TextView jumpSub = text("点击底部开始乐跑时自动打开东大乐跑网页", 11.5f, C_SUB, false);
-        jumpSub.setPadding(0, dp(2), 0, 0);
-        jumpCol.addView(jumpSub);
-        jumpRow.addView(jumpCol, new LinearLayout.LayoutParams(0, WC, 1f));
-        tvAutoJumpBtn = text("已开启", 12f, C_MAIN_DEEP, true);
-        tvAutoJumpBtn.setBackground(round(C_MAIN_BG, 99f));
-        tvAutoJumpBtn.setPadding(dp(12), dp(6), dp(12), dp(6));
-        jumpRow.addView(tvAutoJumpBtn);
-        jumpRow.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                autoJumpWeb = !autoJumpWeb;
-                refreshAppSettingsUi();
-                saveImmediate();
-            }
-        });
-        appBody.addView(jumpRow);
-
-        appBody.addView(divider());
-
-        // 选项 2：网页开始乐跑作为启动项
-        LinearLayout trigRow = hrow();
-        trigRow.setBackground(ripple(round(C_SURFACE, 10f)));
-        trigRow.setPadding(dp(2), dp(4), dp(2), dp(4));
-        LinearLayout trigCol = new LinearLayout(this);
-        trigCol.setOrientation(LinearLayout.VERTICAL);
-        trigCol.addView(text("网页开始乐跑作为起跑触发", 13.5f, C_TEXT, false));
-        TextView trigSub = text("开启后先在操场待命，点网页开始乐跑才起跑", 11.5f, C_SUB, false);
-        trigSub.setPadding(0, dp(2), 0, 0);
-        trigCol.addView(trigSub);
-        trigRow.addView(trigCol, new LinearLayout.LayoutParams(0, WC, 1f));
-        tvWebTriggerBtn = text("已开启", 12f, C_MAIN_DEEP, true);
-        tvWebTriggerBtn.setBackground(round(C_MAIN_BG, 99f));
-        tvWebTriggerBtn.setPadding(dp(12), dp(6), dp(12), dp(6));
-        trigRow.addView(tvWebTriggerBtn);
-        trigRow.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                webTriggerStart = !webTriggerStart;
-                refreshAppSettingsUi();
-                saveImmediate();
-            }
-        });
-        appBody.addView(trigRow);
-
-        appBody.addView(divider());
-
-        // 选项 3：网页流畅模式
-        LinearLayout liteRow = hrow();
-        liteRow.setBackground(ripple(round(C_SURFACE, 10f)));
-        liteRow.setPadding(dp(2), dp(4), dp(2), dp(4));
-        LinearLayout liteCol = new LinearLayout(this);
-        liteCol.setOrientation(LinearLayout.VERTICAL);
-        liteCol.addView(text("网页流畅模式", 13.5f, C_TEXT, false));
-        TextView liteSub = text("降低地图渲染倍率并关闭网页动画，减轻卡顿发热", 11.5f, C_SUB, false);
-        liteSub.setPadding(0, dp(2), 0, 0);
-        liteCol.addView(liteSub);
-        liteRow.addView(liteCol, new LinearLayout.LayoutParams(0, WC, 1f));
-        tvWebLiteBtn = text("已开启", 12f, C_MAIN_DEEP, true);
-        tvWebLiteBtn.setBackground(round(C_MAIN_BG, 99f));
-        tvWebLiteBtn.setPadding(dp(12), dp(6), dp(12), dp(6));
-        liteRow.addView(tvWebLiteBtn);
-        liteRow.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                webLiteMode = !webLiteMode;
-                refreshAppSettingsUi();
-                saveImmediate();
-            }
-        });
-        appBody.addView(liteRow);
-
-        appBody.addView(divider());
-
-        // 选项 4：记住登录（本机加密自动填充）
-        LinearLayout loginRow = hrow();
-        loginRow.setBackground(ripple(round(C_SURFACE, 10f)));
-        loginRow.setPadding(dp(2), dp(4), dp(2), dp(4));
-        LinearLayout loginCol = new LinearLayout(this);
-        loginCol.setOrientation(LinearLayout.VERTICAL);
-        loginCol.addView(text("记住登录状态（本机加密）", 13.5f, C_TEXT, false));
-        TextView loginSub = text("登录一次后自动加密保存于本机密钥库，会话过期自动填充", 11.5f, C_SUB, false);
-        loginSub.setPadding(0, dp(2), 0, 0);
-        loginCol.addView(loginSub);
-        loginRow.addView(loginCol, new LinearLayout.LayoutParams(0, WC, 1f));
-        tvRememberLoginBtn = text("已开启", 12f, C_MAIN_DEEP, true);
-        tvRememberLoginBtn.setBackground(round(C_MAIN_BG, 99f));
-        tvRememberLoginBtn.setPadding(dp(12), dp(6), dp(12), dp(6));
-        loginRow.addView(tvRememberLoginBtn);
-        loginRow.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                rememberLogin = !rememberLogin;
-                if (!rememberLogin) CredentialVault.clear(MainActivity.this);
-                refreshAppSettingsUi();
-                saveImmediate();
-                toast(rememberLogin ? "已开启记住登录（仅本机密钥库加密保存）" : "已关闭记住登录并清除本机凭据");
-            }
-        });
-        appBody.addView(loginRow);
-
-        LinearLayout loginActRow = hrow();
-        loginActRow.setPadding(0, dp(10), 0, 0);
-        tvClearLoginBtn = text("清除已保存登录", 12f, C_SUB, true);
-        tvClearLoginBtn.setBackground(ripple(round(C_CHIP, 10f)));
-        tvClearLoginBtn.setGravity(Gravity.CENTER);
-        tvClearLoginBtn.setPadding(dp(10), dp(9), dp(10), dp(9));
-        LinearLayout.LayoutParams clLp = new LinearLayout.LayoutParams(0, WC, 1f);
-        clLp.rightMargin = dp(8);
-        loginActRow.addView(tvClearLoginBtn, clLp);
-
-        tvCheckUpdateBtn = text("检查自动更新", 12f, C_TEXT, true);
-        tvCheckUpdateBtn.setBackground(ripple(roundStroke(C_SURFACE, 10f, C_BORDER)));
-        tvCheckUpdateBtn.setGravity(Gravity.CENTER);
-        tvCheckUpdateBtn.setPadding(dp(10), dp(9), dp(10), dp(9));
-        loginActRow.addView(tvCheckUpdateBtn, new LinearLayout.LayoutParams(0, WC, 1f));
-        appBody.addView(loginActRow);
-
-        appCard.addView(appBody);
-        content.addView(appCard);
-
-        appHead.setContentDescription("展开或收起应用设置");
-        appHead.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                appExpanded = !appExpanded;
-                appBody.setVisibility(appExpanded ? View.VISIBLE : View.GONE);
-                tvAppToggle.setText(appExpanded ? "收起 ▴" : "展开 ▾");
-            }
-        });
-
         outer.addView(sv, new LinearLayout.LayoutParams(MP, 0, 1f));
 
         // ---- 底部单行精简操作栏 ----
@@ -1111,15 +909,227 @@ public class MainActivity extends Activity {
         dock.addView(btnOpenWeb, new LinearLayout.LayoutParams(0, dp(48), 1f));
 
         outer.addView(dock, new LinearLayout.LayoutParams(MP, WC));
-        setContentView(outer);
+
+        // ---- 独立「设置」页面（合并环境检测 + 应用设置 + 帮助与关于） ----
+        settingsPage = buildSettingsPage();
+        settingsPage.setVisibility(View.GONE);
+
+        rootStack.addView(outer, new FrameLayout.LayoutParams(MP, MP));
+        rootStack.addView(settingsPage, new FrameLayout.LayoutParams(MP, MP));
+        setContentView(rootStack);
         bindActions();
+    }
+
+    private LinearLayout buildSettingsPage() {
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setBackgroundColor(C_BG);
+
+        // 顶部返回栏
+        LinearLayout topBar = hrow();
+        topBar.setBackgroundColor(C_SURFACE);
+        topBar.setPadding(dp(12), dp(12), dp(16), dp(12));
+        TextView btnBackHome = text("‹ 返回", 14.5f, C_MAIN, true);
+        btnBackHome.setPadding(dp(6), dp(4), dp(12), dp(4));
+        btnBackHome.setContentDescription("返回首页");
+        btnBackHome.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                closeSettingsPage();
+            }
+        });
+        topBar.addView(btnBackHome);
+        TextView tvTitle = text("设置", 17f, C_TEXT, true);
+        tvTitle.setGravity(Gravity.CENTER);
+        topBar.addView(tvTitle, new LinearLayout.LayoutParams(0, WC, 1f));
+        View rightPad = new View(this);
+        topBar.addView(rightPad, new LinearLayout.LayoutParams(dp(48), dp(1)));
+        page.addView(topBar);
+
+        View topDiv = new View(this);
+        topDiv.setBackgroundColor(C_DIV);
+        page.addView(topDiv, new LinearLayout.LayoutParams(MP, dp(1)));
+
+        ScrollView sv = new ScrollView(this);
+        sv.setBackgroundColor(C_BG);
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(16), dp(6), dp(16), dp(24));
+        sv.addView(content, new ScrollView.LayoutParams(MP, WC));
+
+        // 卡片 1：环境检测（独立弹窗入口）
+        LinearLayout envCard = card();
+        LinearLayout envRow = hrow();
+        envRow.setBackground(ripple(round(C_SURFACE, 10f)));
+        envRow.setPadding(dp(2), dp(4), dp(2), dp(4));
+        LinearLayout envCol = new LinearLayout(this);
+        envCol.setOrientation(LinearLayout.VERTICAL);
+        envCol.addView(text("环境检测", 15f, C_TEXT, true));
+        TextView envSub = text("定位权限、模拟位置应用与电池白名单检查", 12f, C_SUB, false);
+        envSub.setPadding(0, dp(3), 0, 0);
+        envCol.addView(envSub);
+        envRow.addView(envCol, new LinearLayout.LayoutParams(0, WC, 1f));
+
+        tvSettingsEnvBadge = text("● 就绪", 12f, C_GREEN, true);
+        tvSettingsEnvBadge.setBackground(round(C_GREEN_BG, 99f));
+        tvSettingsEnvBadge.setPadding(dp(10), dp(5), dp(10), dp(5));
+        envRow.addView(tvSettingsEnvBadge);
+
+        TextView envArrow = text(" ›", 18f, C_SUB, false);
+        envRow.addView(envArrow);
+        envRow.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showEnvDialog();
+            }
+        });
+        envCard.addView(envRow);
+        content.addView(envCard);
+
+        // 卡片 2：运行偏好
+        LinearLayout appCard = card();
+        TextView tvPrefTitle = text("运行偏好", 14.5f, C_TEXT, true);
+        tvPrefTitle.setPadding(0, 0, 0, dp(10));
+        appCard.addView(tvPrefTitle);
+
+        // 选项 1：开始乐跑自动跳转网页
+        LinearLayout jumpRow = hrow();
+        jumpRow.setBackground(ripple(round(C_SURFACE, 10f)));
+        jumpRow.setPadding(dp(2), dp(4), dp(2), dp(4));
+        LinearLayout jumpCol = new LinearLayout(this);
+        jumpCol.setOrientation(LinearLayout.VERTICAL);
+        jumpCol.addView(text("开始乐跑自动跳转网页", 13.5f, C_TEXT, false));
+        TextView jumpSub = text("点击底部开始乐跑时自动打开东大乐跑网页", 11.5f, C_SUB, false);
+        jumpSub.setPadding(0, dp(2), 0, 0);
+        jumpCol.addView(jumpSub);
+        jumpRow.addView(jumpCol, new LinearLayout.LayoutParams(0, WC, 1f));
+        tvAutoJumpBtn = text("已开启", 12f, C_MAIN_DEEP, true);
+        tvAutoJumpBtn.setBackground(round(C_MAIN_BG, 99f));
+        tvAutoJumpBtn.setPadding(dp(12), dp(6), dp(12), dp(6));
+        jumpRow.addView(tvAutoJumpBtn);
+        jumpRow.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                autoJumpWeb = !autoJumpWeb;
+                refreshAppSettingsUi();
+                saveImmediate();
+            }
+        });
+        appCard.addView(jumpRow);
+
+        appCard.addView(divider());
+
+        // 选项 2：网页开始乐跑作为启动项
+        LinearLayout trigRow = hrow();
+        trigRow.setBackground(ripple(round(C_SURFACE, 10f)));
+        trigRow.setPadding(dp(2), dp(4), dp(2), dp(4));
+        LinearLayout trigCol = new LinearLayout(this);
+        trigCol.setOrientation(LinearLayout.VERTICAL);
+        trigCol.addView(text("网页开始乐跑作为起跑触发", 13.5f, C_TEXT, false));
+        TextView trigSub = text("开启后先在操场待命，点网页开始乐跑才起跑", 11.5f, C_SUB, false);
+        trigSub.setPadding(0, dp(2), 0, 0);
+        trigCol.addView(trigSub);
+        trigRow.addView(trigCol, new LinearLayout.LayoutParams(0, WC, 1f));
+        tvWebTriggerBtn = text("已开启", 12f, C_MAIN_DEEP, true);
+        tvWebTriggerBtn.setBackground(round(C_MAIN_BG, 99f));
+        tvWebTriggerBtn.setPadding(dp(12), dp(6), dp(12), dp(6));
+        trigRow.addView(tvWebTriggerBtn);
+        trigRow.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                webTriggerStart = !webTriggerStart;
+                refreshAppSettingsUi();
+                saveImmediate();
+            }
+        });
+        appCard.addView(trigRow);
+
+        appCard.addView(divider());
+
+        // 选项 3：记住登录（本机加密自动填充）
+        LinearLayout loginRow = hrow();
+        loginRow.setBackground(ripple(round(C_SURFACE, 10f)));
+        loginRow.setPadding(dp(2), dp(4), dp(2), dp(4));
+        LinearLayout loginCol = new LinearLayout(this);
+        loginCol.setOrientation(LinearLayout.VERTICAL);
+        loginCol.addView(text("记住登录状态（本机加密）", 13.5f, C_TEXT, false));
+        TextView loginSub = text("登录一次后自动加密保存于本机密钥库，会话过期自动填充", 11.5f, C_SUB, false);
+        loginSub.setPadding(0, dp(2), 0, 0);
+        loginCol.addView(loginSub);
+        loginRow.addView(loginCol, new LinearLayout.LayoutParams(0, WC, 1f));
+        tvRememberLoginBtn = text("已开启", 12f, C_MAIN_DEEP, true);
+        tvRememberLoginBtn.setBackground(round(C_MAIN_BG, 99f));
+        tvRememberLoginBtn.setPadding(dp(12), dp(6), dp(12), dp(6));
+        loginRow.addView(tvRememberLoginBtn);
+        loginRow.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                rememberLogin = !rememberLogin;
+                if (!rememberLogin) CredentialVault.clear(MainActivity.this);
+                refreshAppSettingsUi();
+                saveImmediate();
+                toast(rememberLogin ? "已开启记住登录（仅本机密钥库加密保存）" : "已关闭记住登录并清除本机凭据");
+            }
+        });
+        appCard.addView(loginRow);
+
+        LinearLayout loginActRow = hrow();
+        loginActRow.setPadding(0, dp(12), 0, 0);
+        tvClearLoginBtn = text("清除已保存登录", 12.5f, C_SUB, true);
+        tvClearLoginBtn.setBackground(ripple(round(C_CHIP, 10f)));
+        tvClearLoginBtn.setGravity(Gravity.CENTER);
+        tvClearLoginBtn.setPadding(dp(10), dp(10), dp(10), dp(10));
+        loginActRow.addView(tvClearLoginBtn, new LinearLayout.LayoutParams(MP, WC));
+        appCard.addView(loginActRow);
+        content.addView(appCard);
+
+        // 卡片 3：帮助与关于
+        LinearLayout aboutCard = card();
+        TextView tvAboutTitle = text("帮助与关于", 14.5f, C_TEXT, true);
+        tvAboutTitle.setPadding(0, 0, 0, dp(10));
+        aboutCard.addView(tvAboutTitle);
+
+        tvCheckUpdateBtn = text("检查自动更新 · 当前 v" + UpdateManager.getCurrentVersionName(this), 13.5f, C_TEXT, false);
+        tvCheckUpdateBtn.setBackground(ripple(round(C_INPUT, 10f)));
+        tvCheckUpdateBtn.setPadding(dp(12), dp(11), dp(12), dp(11));
+        aboutCard.addView(tvCheckUpdateBtn, new LinearLayout.LayoutParams(MP, WC));
+
+        TextView btnGuide = text("使用须知与教程", 13.5f, C_TEXT, false);
+        btnGuide.setBackground(ripple(round(C_INPUT, 10f)));
+        btnGuide.setPadding(dp(12), dp(11), dp(12), dp(11));
+        btnGuide.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showRiskThenGuideDialogs();
+            }
+        });
+        LinearLayout.LayoutParams gLp = new LinearLayout.LayoutParams(MP, WC);
+        gLp.topMargin = dp(8);
+        aboutCard.addView(btnGuide, gLp);
+
+        TextView btnRepo = text("开源仓库 · GitHub Releases", 13.5f, C_SUB, false);
+        btnRepo.setBackground(ripple(round(C_INPUT, 10f)));
+        btnRepo.setPadding(dp(12), dp(11), dp(12), dp(11));
+        btnRepo.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                UpdateManager.openInBrowser(MainActivity.this, UpdateManager.REPO_RELEASES);
+            }
+        });
+        LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(MP, WC);
+        rLp.topMargin = dp(8);
+        aboutCard.addView(btnRepo, rLp);
+
+        content.addView(aboutCard);
+        page.addView(sv, new LinearLayout.LayoutParams(MP, 0, 1f));
+        return page;
     }
 
     private void bindActions() {
         tvEnvPill.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                showEnvDialog();
+                openSettingsPage();
             }
         });
         btnPickMap.setOnClickListener(new View.OnClickListener() {
@@ -1224,15 +1234,6 @@ public class MainActivity extends Activity {
             }
         });
 
-        tvWebLiteBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                webLiteMode = !webLiteMode;
-                refreshAppSettingsUi();
-                saveImmediate();
-            }
-        });
-
         tvRememberLoginBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -1327,12 +1328,6 @@ public class MainActivity extends Activity {
             tvWebTriggerBtn.setBackground(round(webTriggerStart ? C_MAIN_BG : C_CHIP, 99f));
             tvWebTriggerBtn.setContentDescription("网页开始乐跑作为起跑触发：" + (webTriggerStart ? "已开启" : "已关闭"));
         }
-        if (tvWebLiteBtn != null) {
-            tvWebLiteBtn.setText(webLiteMode ? "已开启" : "已关闭");
-            tvWebLiteBtn.setTextColor(webLiteMode ? C_MAIN_DEEP : C_SUB);
-            tvWebLiteBtn.setBackground(round(webLiteMode ? C_MAIN_BG : C_CHIP, 99f));
-            tvWebLiteBtn.setContentDescription("网页流畅模式：" + (webLiteMode ? "已开启" : "已关闭"));
-        }
         if (tvRememberLoginBtn != null) {
             tvRememberLoginBtn.setText(rememberLogin ? "已开启" : "已关闭");
             tvRememberLoginBtn.setTextColor(rememberLogin ? C_MAIN_DEEP : C_SUB);
@@ -1376,6 +1371,47 @@ public class MainActivity extends Activity {
             return;
         }
 
+        if (!BuildFlags.DEV_MODE && arr.length() <= 4) {
+            LinearLayout row = hrow();
+            for (int i = 0; i < arr.length(); i++) {
+                final int idx = i;
+                final JSONObject o = arr.optJSONObject(i);
+                if (o == null) continue;
+                long id = o.optLong("id", o.optLong("time", i + 1));
+                boolean isActive = (activeSpotId != 0 && id == activeSpotId)
+                        || (activeSpotId == 0 && i == 0 && hasSavedPlayground);
+                String name = o.optString("name", "");
+                if (name == null || name.trim().length() == 0) name = "操场" + (i + 1);
+                if (id == 1001L && "浑南田径场".equals(name)) name = "浑南";
+
+                Button b = new Button(this);
+                b.setAllCaps(false);
+                b.setText(isActive ? ("✓ " + name) : name);
+                b.setTextSize(14f);
+                b.setTypeface(isActive ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+                b.setTextColor(isActive ? C_MAIN_DEEP : C_TEXT);
+                b.setBackground(ripple(isActive
+                        ? roundStroke(C_MAIN_BG, 12f, C_MAIN_BORDER)
+                        : round(C_INPUT, 12f)));
+                b.setGravity(Gravity.CENTER);
+                b.setPadding(dp(8), dp(12), dp(8), dp(12));
+                b.setMinHeight(0);
+                b.setMinimumHeight(0);
+                if (Build.VERSION.SDK_INT >= 21) b.setStateListAnimator(null);
+                b.setOnClickListener(new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        selectPlaygroundAt(idx);
+                    }
+                });
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, WC, 1f);
+                if (i > 0) lp.leftMargin = dp(8);
+                row.addView(b, lp);
+            }
+            spotListBox.addView(row);
+            return;
+        }
+
         for (int i = 0; i < arr.length(); i++) {
             final int idx = i;
             final JSONObject o = arr.optJSONObject(i);
@@ -1384,31 +1420,22 @@ public class MainActivity extends Activity {
             boolean isActive = (activeSpotId != 0 && id == activeSpotId)
                     || (activeSpotId == 0 && i == 0 && hasSavedPlayground);
 
-            double st = o.optDouble("straight", 84.39);
-            double rd = o.optDouble("radius", 36.8);
-            double perim = 2.0 * st + 2.0 * Math.PI * rd;
-            double hd = o.optDouble("heading", 0);
             String name = o.optString("name", "");
             if (name == null || name.trim().length() == 0) {
-                name = "默认操场 " + Math.round(perim) + "m";
+                name = "操场" + (i + 1);
             }
+            if (id == 1001L && "浑南田径场".equals(name)) name = "浑南";
 
             LinearLayout row = hrow();
             row.setBackground(ripple(isActive
-                    ? roundStroke(C_MAIN_BG, 16f, C_MAIN_BORDER)
-                    : round(C_INPUT, 16f)));
-            row.setPadding(dp(14), dp(13), dp(14), dp(13));
+                    ? roundStroke(C_MAIN_BG, 14f, C_MAIN_BORDER)
+                    : round(C_INPUT, 14f)));
+            row.setPadding(dp(14), dp(12), dp(14), dp(12));
             LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(MP, WC);
-            if (i > 0) rLp.topMargin = dp(9);
+            if (i > 0) rLp.topMargin = dp(8);
 
-            LinearLayout infoCol = new LinearLayout(this);
-            infoCol.setOrientation(LinearLayout.VERTICAL);
-            infoCol.addView(text(name, 15.5f, isActive ? C_MAIN_DEEP : C_TEXT, true));
-            TextView sub = text(String.format(Locale.US, "周长 %dm · 朝向 %.1f° · 卫星精校", Math.round(perim), hd),
-                    11.5f, C_SUB, false);
-            sub.setPadding(0, dp(3), 0, 0);
-            infoCol.addView(sub);
-            row.addView(infoCol, new LinearLayout.LayoutParams(0, WC, 1f));
+            row.addView(text(name, 15f, isActive ? C_MAIN_DEEP : C_TEXT, true),
+                    new LinearLayout.LayoutParams(0, WC, 1f));
 
             TextView dot = text(isActive ? "已选 ✓" : "选择", 12f, isActive ? 0xFFFFFFFF : C_SUB, true);
             dot.setBackground(round(isActive ? C_MAIN : C_SURFACE, 99f));
@@ -1761,7 +1788,6 @@ public class MainActivity extends Activity {
         etDistance.setText(sp.getString(K_DIST_KM, "2.0"));
         autoJumpWeb = sp.getBoolean(K_AUTO_JUMP, true);
         webTriggerStart = sp.getBoolean(K_WEB_TRIGGER, true);
-        webLiteMode = sp.getBoolean(K_WEB_LITE, false);
         rememberLogin = sp.getBoolean(K_REMEMBER_LOGIN, true);
         hasSavedPlayground = sp.getBoolean(K_HAS_SAVED, false);
         seedBuiltinPlaygroundsIfNeeded();
@@ -1783,11 +1809,25 @@ public class MainActivity extends Activity {
 
     private void seedBuiltinPlaygroundsIfNeeded() {
         JSONArray existing = readPlaygrounds();
-        if (sp.getBoolean("seeded_neu_v22_sat", false) && existing.length() > 0) return;
+        if (sp.getBoolean("seeded_neu_v22_sat", false) && existing.length() > 0) {
+            boolean renamed = false;
+            for (int i = 0; i < existing.length(); i++) {
+                JSONObject o = existing.optJSONObject(i);
+                if (o != null && o.optLong("id", 0L) == 1001L && "浑南田径场".equals(o.optString("name", ""))) {
+                    try {
+                        o.put("name", "浑南");
+                        renamed = true;
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
+            if (renamed) writePlaygrounds(existing);
+            return;
+        }
         try {
             // 全新卫星图 z=18 精校东大三大操场坐标（中道中心线）
             JSONArray arr = new JSONArray();
-            arr.put(makeSpotJson(1001L, "浑南田径场", 41.651258, 123.413925, 0.20, 85.00, 41.00));
+            arr.put(makeSpotJson(1001L, "浑南", 41.651258, 123.413925, 0.20, 85.00, 41.00));
             arr.put(makeSpotJson(1002L, "五五", 41.762906, 123.407957, 3.57, 86.00, 40.50));
             arr.put(makeSpotJson(1003L, "五四", 41.765288, 123.417234, 3.72, 87.50, 40.80));
             // 保留用户自定义的额外操场
@@ -1862,7 +1902,6 @@ public class MainActivity extends Activity {
                 .putString(K_DIST_KM, etDistance.getText().toString().trim())
                 .putBoolean(K_AUTO_JUMP, autoJumpWeb)
                 .putBoolean(K_WEB_TRIGGER, webTriggerStart)
-                .putBoolean(K_WEB_LITE, webLiteMode)
                 .putBoolean(K_REMEMBER_LOGIN, rememberLogin)
                 .putBoolean(K_HAS_SAVED, hasSavedPlayground)
                 .putFloat(K_MAP_ZOOM, (float) savedMapZoom)
@@ -1875,22 +1914,88 @@ public class MainActivity extends Activity {
     // ================================================================
 
     private void showRiskThenGuideDialogs() {
+        showRiskThenGuideDialogs(false);
+    }
+
+    private void showRiskThenGuideDialogs(boolean requireCountdown) {
         String combinedMsg = "【风控与安全】\n"
                 + "• 任何模拟定位或网页注入都无法保证绝对不被检测，风控策略可能随时热更新或静默上报，请合理合规使用并自行评估风险。\n"
                 + "• 本应用不读取或上传校园网账号密码，登录态仅保存在本机应用私有目录。\n\n"
                 + "【快速上手】\n"
-                + "1. 点右上角状态胶囊完成定位/通知授权、开启开发者选项「模拟位置信息应用」与电池白名单。\n"
+                + "1. 点右上角「设置 → 环境检测」完成定位/通知授权、开启开发者选项「模拟位置信息应用」与电池白名单。\n"
                 + "2. 选择操场、配速与距离（点位过滤每区至少保留 2 个摄像头）。\n"
                 + "3. 点底部「开始乐跑」后进入乐跑地图页，点网页绿色开始按钮才正式起跑。\n\n"
                 + "开源仓库：https://github.com/laih1/NEU-CampusRun";
 
-        showStyledDialog("使用前须知与快速上手", combinedMsg, "我已知晓，开始使用", null, false, new Runnable() {
+        if (!requireCountdown) {
+            showStyledDialog("使用前须知与快速上手", combinedMsg, "我已知晓，开始使用", null, true, new Runnable() {
+                @Override
+                public void run() {
+                    sp.edit().putBoolean(K_GUIDE_SHOWN, true).apply();
+                    if (!hasFineLocation()) requestNeededPermissions();
+                }
+            });
+            return;
+        }
+
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackground(roundStroke(C_DIALOG, 20f, C_BORDER));
+        box.setPadding(dp(20), dp(20), dp(20), dp(16));
+
+        box.addView(text("使用前须知与快速上手", 17f, C_TEXT, true));
+
+        ScrollView sv = new ScrollView(this);
+        TextView tvM = text(combinedMsg, 13.5f, C_SUB, false);
+        tvM.setLineSpacing(dp(3), 1f);
+        Linkify.addLinks(tvM, Linkify.WEB_URLS);
+        tvM.setLinkTextColor(C_MAIN);
+        tvM.setMovementMethod(LinkMovementMethod.getInstance());
+        sv.addView(tvM);
+        LinearLayout.LayoutParams svLp = new LinearLayout.LayoutParams(MP, WC);
+        svLp.topMargin = dp(12);
+        svLp.bottomMargin = dp(18);
+        box.addView(sv, svLp);
+
+        final AlertDialog dlg = new AlertDialog.Builder(this).setView(box).setCancelable(false).create();
+        final Button bPos = chipBtn("请仔细阅读 · 3 秒后可继续", false);
+        bPos.setEnabled(false);
+        bPos.setTextColor(C_SUB);
+        bPos.setBackground(round(C_CHIP, 12f));
+        bPos.setOnClickListener(new View.OnClickListener() {
             @Override
-            public void run() {
+            public void onClick(View v) {
+                dlg.dismiss();
                 sp.edit().putBoolean(K_GUIDE_SHOWN, true).apply();
                 if (!hasFineLocation()) requestNeededPermissions();
             }
         });
+        box.addView(bPos, new LinearLayout.LayoutParams(MP, dp(44)));
+
+        final int[] left = new int[]{3};
+        final Runnable tick = new Runnable() {
+            @Override
+            public void run() {
+                if (isFinishing() || !dlg.isShowing()) return;
+                left[0]--;
+                if (left[0] <= 0) {
+                    bPos.setEnabled(true);
+                    bPos.setText("我已知晓，开始使用");
+                    bPos.setTypeface(Typeface.DEFAULT_BOLD);
+                    bPos.setTextColor(0xFFFFFFFF);
+                    bPos.setBackground(ripple(round(C_MAIN, 12f)));
+                } else {
+                    bPos.setText("请仔细阅读 · " + left[0] + " 秒后可继续");
+                    ui.postDelayed(this, 1000L);
+                }
+            }
+        };
+
+        dlg.show();
+        if (dlg.getWindow() != null) {
+            dlg.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        }
+        ui.postDelayed(tick, 1000L);
     }
 
     // ================================================================
@@ -2051,17 +2156,30 @@ public class MainActivity extends Activity {
     }
 
     private void refreshStatus() {
-        if (tvEnvPill == null) return;
         boolean locOk = hasFineLocation();
         boolean mockOk = mockAllowed();
-        if (locOk && mockOk) {
-            tvEnvPill.setText("● 就绪");
-            tvEnvPill.setTextColor(C_GREEN);
-            tvEnvPill.setBackground(round(C_GREEN_BG, 99f));
-        } else {
-            tvEnvPill.setText("● 需设置");
-            tvEnvPill.setTextColor(C_MAIN);
-            tvEnvPill.setBackground(round(C_MAIN_BG, 99f));
+        boolean ready = locOk && mockOk;
+        if (tvEnvPill != null) {
+            if (ready) {
+                tvEnvPill.setText("设置");
+                tvEnvPill.setTextColor(C_TEXT);
+                tvEnvPill.setBackground(ripple(roundStroke(C_SURFACE, 99f, C_BORDER)));
+            } else {
+                tvEnvPill.setText("● 设置");
+                tvEnvPill.setTextColor(C_MAIN_DEEP);
+                tvEnvPill.setBackground(ripple(roundStroke(C_MAIN_BG, 99f, C_MAIN_BORDER)));
+            }
+        }
+        if (tvSettingsEnvBadge != null) {
+            if (ready) {
+                tvSettingsEnvBadge.setText("● 已就绪");
+                tvSettingsEnvBadge.setTextColor(C_GREEN);
+                tvSettingsEnvBadge.setBackground(round(C_GREEN_BG, 99f));
+            } else {
+                tvSettingsEnvBadge.setText("● 需授权");
+                tvSettingsEnvBadge.setTextColor(C_MAIN_DEEP);
+                tvSettingsEnvBadge.setBackground(round(C_MAIN_BG, 99f));
+            }
         }
         updateEtaAndSummary();
     }
@@ -2069,28 +2187,17 @@ public class MainActivity extends Activity {
     private void showEnvDialog() {
         String loc = hasFineLocation() ? "定位权限 · 已授予 ✓" : "定位权限 · 未授予，点此授权";
         String mock = mockAllowed() ? "模拟位置应用 · 已授权 ✓" : "模拟位置应用 · 未授权，去开发者选项";
-        String ver = UpdateManager.getCurrentVersionName(this);
         String[] items = new String[]{
                 loc,
                 mock,
-                "电池优化白名单 · 后台运行必开",
-                "检查更新 · 当前 v" + ver,
-                "查看使用教程与安全提示",
-                "开源仓库 · GitHub Releases"
+                "电池优化白名单 · 后台运行必开"
         };
-        showStyledListDialog("环境与帮助", items, new OnListClick() {
+        showStyledListDialog("环境检测", items, new OnListClick() {
             @Override
             public void onPick(int which) {
                 if (which == 0) requestNeededPermissions();
                 else if (which == 1) openDevSettings();
                 else if (which == 2) openBatterySettings();
-                else if (which == 3) {
-                    toast("正在检查新版本…");
-                    checkForUpdate(false);
-                } else if (which == 4) showRiskThenGuideDialogs();
-                else if (which == 5) {
-                    UpdateManager.openInBrowser(MainActivity.this, UpdateManager.REPO_RELEASES);
-                }
             }
         });
     }
@@ -2132,7 +2239,7 @@ public class MainActivity extends Activity {
         box.addView(curInfo);
 
         ScrollView sv = new ScrollView(this);
-        TextView tvNotes = text(info.releaseNotes, 13.5f, 0xFF3A3A3C, false);
+        TextView tvNotes = text(info.releaseNotes, 13.5f, C_SUB, false);
         tvNotes.setLineSpacing(dp(3), 1f);
         sv.addView(tvNotes);
         LinearLayout.LayoutParams svLp = new LinearLayout.LayoutParams(MP, WC);
@@ -2327,99 +2434,6 @@ public class MainActivity extends Activity {
         }
         if (!validateParams()) return;
         executeStartRun();
-    }
-
-    private void showFirstStartSetupDialog() {
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setBackground(roundStroke(C_DIALOG, 20f, C_BORDER));
-        box.setPadding(dp(20), dp(20), dp(20), dp(16));
-
-        box.addView(text("首次启动偏好设置", 17f, C_TEXT, true));
-        TextView sub = text("可按需勾选，后续随时在首页应用设置中修改", 12f, C_SUB, false);
-        sub.setPadding(0, dp(4), 0, dp(12));
-        box.addView(sub);
-
-        final boolean[] selJump = new boolean[]{autoJumpWeb};
-        final boolean[] selTrig = new boolean[]{webTriggerStart};
-        final boolean[] selLite = new boolean[]{webLiteMode};
-
-        box.addView(makeDialogToggleRow("开始乐跑自动跳转网页",
-                "点击开始乐跑后自动打开东大乐跑网页", selJump));
-        box.addView(makeDialogToggleRow("网页开始乐跑作为起跑触发",
-                "开启时先在操场待命，点网页绿色开始乐跑才起跑；关闭则直接移动", selTrig));
-        box.addView(makeDialogToggleRow("网页流畅模式",
-                "降低地图渲染倍率并关闭网页动画，减轻卡顿发热", selLite));
-
-        LinearLayout btnRow = hrow();
-        btnRow.setPadding(0, dp(14), 0, 0);
-        final AlertDialog dlg = new AlertDialog.Builder(this).setView(box).setCancelable(true).create();
-
-        Button bCancel = chipBtn("取消", false);
-        bCancel.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                dlg.dismiss();
-            }
-        });
-        LinearLayout.LayoutParams nLp = new LinearLayout.LayoutParams(0, dp(42), 1f);
-        nLp.rightMargin = dp(10);
-        btnRow.addView(bCancel, nLp);
-
-        Button bGo = chipBtn("确认并开始", true);
-        bGo.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                dlg.dismiss();
-                autoJumpWeb = selJump[0];
-                webTriggerStart = selTrig[0];
-                webLiteMode = selLite[0];
-                sp.edit().putBoolean(K_ASKED_START_SETUP, true).apply();
-                refreshAppSettingsUi();
-                saveImmediate();
-                executeStartRun();
-            }
-        });
-        btnRow.addView(bGo, new LinearLayout.LayoutParams(0, dp(42), 1f));
-        box.addView(btnRow);
-
-        dlg.show();
-        if (dlg.getWindow() != null) {
-            dlg.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-        }
-    }
-
-    private LinearLayout makeDialogToggleRow(String title, String desc, final boolean[] state) {
-        LinearLayout row = hrow();
-        row.setBackground(round(C_INPUT, 12f));
-        row.setPadding(dp(12), dp(10), dp(10), dp(10));
-        LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(MP, WC);
-        rLp.topMargin = dp(8);
-        row.setLayoutParams(rLp);
-
-        LinearLayout col = new LinearLayout(this);
-        col.setOrientation(LinearLayout.VERTICAL);
-        col.addView(text(title, 13.5f, C_TEXT, true));
-        TextView d = text(desc, 11.5f, C_SUB, false);
-        d.setPadding(0, dp(2), dp(8), 0);
-        col.addView(d);
-        row.addView(col, new LinearLayout.LayoutParams(0, WC, 1f));
-
-        final TextView pill = text(state[0] ? "已开启" : "已关闭", 11.5f, state[0] ? C_MAIN : C_SUB, true);
-        pill.setBackground(round(state[0] ? C_MAIN_BG : C_CHIP, 99f));
-        pill.setPadding(dp(10), dp(5), dp(10), dp(5));
-        row.addView(pill);
-
-        row.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                state[0] = !state[0];
-                pill.setText(state[0] ? "已开启" : "已关闭");
-                pill.setTextColor(state[0] ? C_MAIN : C_SUB);
-                pill.setBackground(round(state[0] ? C_MAIN_BG : C_CHIP, 99f));
-            }
-        });
-        return row;
     }
 
     private void executeStartRun() {

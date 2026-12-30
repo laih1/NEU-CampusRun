@@ -28,14 +28,13 @@ struct ContentView: View {
     @StateObject private var store = RunStore()
     @AppStorage("cr_ios_app_guide_seen_v2") private var guideSeen = false
     @State private var showGuideSheet = false
-    @State private var showHelpMenu = false
+    @State private var firstOpenCountdown = 3
+    @State private var showSettingsPage = false
     @State private var showMapPicker = false
     @State private var showNoSpotAlert = false
     @State private var pendingDeleteSpot: PlaygroundSpot? = nil
-    @State private var expandSpot = true
     @State private var expandFilter = false
     @State private var expandRun = true
-    @State private var expandApp = false
     @State private var selectedZoneIdx = 0
 
     var body: some View {
@@ -50,7 +49,6 @@ struct ContentView: View {
                         spotCard
                         filterCard
                         runSettingsCard
-                        appSettingsCard
                         Spacer().frame(height: 16)
                     }
                     .padding(.horizontal, 14)
@@ -98,24 +96,33 @@ struct ContentView: View {
                             .foregroundColor(TrackClay.primaryDeep)
                     }
 
+                    let locked = (!guideSeen && firstOpenCountdown > 0)
                     Button(action: {
+                        guard !locked else { return }
                         guideSeen = true
                         showGuideSheet = false
                     }) {
-                        Text("我已知晓，开始使用")
+                        Text(locked ? "请仔细阅读 · \(firstOpenCountdown) 秒后可继续" : "我已知晓，开始使用")
                             .font(.subheadline.bold())
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 12)
-                            .background(TrackClay.primary)
-                            .foregroundColor(.white)
+                            .background(locked ? TrackClay.input : TrackClay.primary)
+                            .foregroundColor(locked ? TrackClay.sub : .white)
                             .cornerRadius(12)
                     }
+                    .disabled(locked)
                 }
                 .padding(20)
                 .background(TrackClay.surface)
                 .cornerRadius(20)
                 .shadow(color: Color.black.opacity(0.18), radius: 20, y: 8)
                 .padding(.horizontal, 24)
+                .onAppear {
+                    if !guideSeen {
+                        firstOpenCountdown = 3
+                        tickFirstOpenCountdown()
+                    }
+                }
             }
         }
         .sheet(isPresented: $showMapPicker) {
@@ -125,17 +132,16 @@ struct ContentView: View {
                 store.showToast("已保存操场 · \(newSpot.name)")
             }
         }
+        .sheet(isPresented: $showSettingsPage) {
+            SettingsPageView(store: store, onOpenGuide: {
+                showSettingsPage = false
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                    showGuideSheet = true
+                }
+            })
+        }
         .fullScreenCover(isPresented: $store.showBrowser) {
             NeuBrowserScreen(store: store)
-        }
-        .confirmationDialog("状态与帮助", isPresented: $showHelpMenu, titleVisibility: .visible) {
-            Button("查看使用须知与教程") { showGuideSheet = true }
-            Button("恢复内置东大操场") { store.restoreBuiltinSpots() }
-            Button("检查自动更新") {
-                store.showToast("正在检查新版本…")
-                store.checkForUpdate(silent: false)
-            }
-            Button("取消", role: .cancel) {}
         }
         .alert("尚未设置操场", isPresented: $showNoSpotAlert) {
             Button("前往地图选点") { showMapPicker = true }
@@ -159,7 +165,7 @@ struct ContentView: View {
             }
             Button("取消", role: .cancel) { pendingDeleteSpot = nil }
         } message: {
-            Text("确定要删除「\(pendingDeleteSpot?.name ?? "")」吗？内置操场可在右上角菜单随时恢复。")
+            Text("确定要删除「\(pendingDeleteSpot?.name ?? "")」吗？内置操场可在设置页随时恢复。")
         }
         .alert("发现新版本 v\(store.availableUpdateVersion ?? "")", isPresented: Binding(
             get: { store.availableUpdateVersion != nil },
@@ -181,93 +187,121 @@ struct ContentView: View {
 
     private var headerStatusRow: some View {
         HStack {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("CampusRun")
-                    .font(.title3.bold())
-                    .foregroundColor(TrackClay.ink)
-                Text("v\(RunStore.currentAppVersion) · 卫星精校 · 拟真轨迹")
-                    .font(.caption2)
-                    .foregroundColor(TrackClay.sub)
-            }
+            Text("CampusRun")
+                .font(.title3.bold())
+                .foregroundColor(TrackClay.ink)
             Spacer()
-            Button(action: { showHelpMenu = true }) {
-                HStack(spacing: 4) {
-                    Text(store.isRunning ? (store.isStandby ? "● 起点待命" : "● 模拟跑动中") : "● 就绪")
-                    Image(systemName: "questionmark.circle")
-                        .font(.caption2)
+            Button(action: { showSettingsPage = true }) {
+                HStack(spacing: 5) {
+                    Image(systemName: "gearshape")
+                        .font(.caption.bold())
+                    Text("设置")
+                        .font(.caption.bold())
                 }
-                .font(.caption.bold())
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .background(store.isRunning ? TrackClay.primary : TrackClay.successTint)
-                .foregroundColor(store.isRunning ? .white : TrackClay.success)
+                .padding(.horizontal, 13)
+                .padding(.vertical, 7)
+                .background(TrackClay.surface)
+                .foregroundColor(TrackClay.ink)
                 .cornerRadius(999)
+                .overlay(Capsule().stroke(TrackClay.border, lineWidth: 1))
             }
-            .accessibilityLabel("运行状态与帮助菜单")
+            .accessibilityLabel("打开设置与环境检测")
         }
     }
 
     private var spotCard: some View {
-        cardShell(title: "操场位置", subtitle: store.activeSpot?.name ?? "未设置", expanded: $expandSpot) {
-            VStack(spacing: 9) {
-                ForEach(store.spots) { spot in
-                    let isSelected = store.activeSpotId == spot.id
-                    HStack(spacing: 10) {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("操场位置")
+                    .font(.subheadline.bold())
+                    .foregroundColor(TrackClay.ink)
+                Spacer()
+                Button(action: { showMapPicker = true }) {
+                    Text("+ 新增")
+                        .font(.caption.bold())
+                        .foregroundColor(TrackClay.sub)
+                }
+                .accessibilityLabel("新增操场")
+            }
+
+            if store.spots.count <= 4 {
+                HStack(spacing: 8) {
+                    ForEach(store.spots) { spot in
+                        let isSelected = store.activeSpotId == spot.id
                         Button(action: { store.activeSpotId = spot.id }) {
-                            HStack(spacing: 10) {
-                                VStack(alignment: .leading, spacing: 3) {
+                            Text(isSelected ? "✓ \(spot.name)" : spot.name)
+                                .font(.subheadline.weight(isSelected ? .bold : .medium))
+                                .lineLimit(1)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 11)
+                                .background(isSelected ? TrackClay.primaryTint : TrackClay.input)
+                                .foregroundColor(isSelected ? TrackClay.primaryDeep : TrackClay.ink)
+                                .cornerRadius(12)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 12)
+                                        .stroke(isSelected ? TrackClay.primaryBorder : Color.clear, lineWidth: 1.2)
+                                )
+                        }
+                        .contextMenu {
+                            if store.spots.count > 1 {
+                                Button(role: .destructive) {
+                                    pendingDeleteSpot = spot
+                                } label: {
+                                    Label("删除「\(spot.name)」", systemImage: "trash")
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                VStack(spacing: 8) {
+                    ForEach(store.spots) { spot in
+                        let isSelected = store.activeSpotId == spot.id
+                        HStack(spacing: 10) {
+                            Button(action: { store.activeSpotId = spot.id }) {
+                                HStack {
                                     Text(spot.name)
                                         .foregroundColor(isSelected ? TrackClay.primaryDeep : TrackClay.ink)
                                         .font(.subheadline.bold())
-                                    Text("周长 \(Int(spot.perimeter.rounded()))m · 朝向 \(String(format: "%.1f", spot.heading))° · 卫星精校")
-                                        .font(.caption)
-                                        .foregroundColor(TrackClay.sub)
+                                    Spacer()
+                                    Text(isSelected ? "已选 ✓" : "选择")
+                                        .font(.caption.bold())
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 5)
+                                        .background(isSelected ? TrackClay.primary : TrackClay.surface)
+                                        .foregroundColor(isSelected ? .white : TrackClay.sub)
+                                        .cornerRadius(999)
                                 }
-                                Spacer()
-                                Text(isSelected ? "已选 ✓" : "选择")
-                                    .font(.caption.bold())
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 5)
-                                    .background(isSelected ? TrackClay.primary : TrackClay.surface)
-                                    .foregroundColor(isSelected ? .white : TrackClay.sub)
-                                    .cornerRadius(999)
+                            }
+                            if store.spots.count > 1 {
+                                Button(action: { pendingDeleteSpot = spot }) {
+                                    Text("删")
+                                        .font(.caption.bold())
+                                        .foregroundColor(TrackClay.danger)
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 5)
+                                        .background(TrackClay.dangerTint)
+                                        .cornerRadius(8)
+                                }
+                                .accessibilityLabel("删除操场 \(spot.name)")
                             }
                         }
-                        if store.spots.count > 1 {
-                            Button(action: { pendingDeleteSpot = spot }) {
-                                Text("删")
-                                    .font(.caption.bold())
-                                    .foregroundColor(TrackClay.danger)
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 5)
-                                    .background(TrackClay.dangerTint)
-                                    .cornerRadius(8)
-                            }
-                            .accessibilityLabel("删除操场 \(spot.name)")
-                        }
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 12)
-                    .background(isSelected ? TrackClay.primaryTint : TrackClay.input)
-                    .cornerRadius(14)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 14)
-                            .stroke(isSelected ? TrackClay.primaryBorder : Color.clear, lineWidth: 1.2)
-                    )
-                }
-
-                Button(action: { showMapPicker = true }) {
-                    Text("新增操场 · 地图选点")
-                        .font(.subheadline.bold())
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 11)
-                        .background(TrackClay.surface)
-                        .foregroundColor(TrackClay.ink)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 10)
+                        .background(isSelected ? TrackClay.primaryTint : TrackClay.input)
                         .cornerRadius(12)
-                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(TrackClay.border, lineWidth: 1))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12)
+                                .stroke(isSelected ? TrackClay.primaryBorder : Color.clear, lineWidth: 1.2)
+                        )
+                    }
                 }
             }
         }
+        .padding(14)
+        .background(TrackClay.surface)
+        .cornerRadius(18)
+        .overlay(RoundedRectangle(cornerRadius: 18).stroke(TrackClay.div, lineWidth: 1))
     }
 
     private var filterCard: some View {
@@ -397,6 +431,13 @@ struct ContentView: View {
                         .frame(width: 58, alignment: .trailing)
                 }
 
+                HStack(spacing: 8) {
+                    distPreset("1km", km: 1.0)
+                    distPreset("2km", km: 2.0)
+                    distPreset("3km", km: 3.0)
+                    distPreset("5km", km: 5.0)
+                }
+
                 Text("预估用时 \(store.formattedDuration(store.estimatedTotalSeconds)) · 预计 \(store.estimatedFinishClock) 完成")
                     .font(.caption.bold())
                     .foregroundColor(TrackClay.primaryDeep)
@@ -405,52 +446,6 @@ struct ContentView: View {
                     .padding(.vertical, 9)
                     .background(TrackClay.primaryTint)
                     .cornerRadius(10)
-            }
-        }
-    }
-
-    private var appSettingsCard: some View {
-        cardShell(title: "应用设置", subtitle: "记住登录 · 检查更新", expanded: $expandApp) {
-            VStack(spacing: 10) {
-                Toggle("开始乐跑自动跳转网页", isOn: $store.autoJumpWeb)
-                    .tint(TrackClay.primary)
-                    .foregroundColor(TrackClay.ink)
-                    .font(.subheadline)
-                Toggle("网页开始乐跑作为起跑触发", isOn: $store.webTriggerStart)
-                    .tint(TrackClay.primary)
-                    .foregroundColor(TrackClay.ink)
-                    .font(.subheadline)
-                Toggle("记住登录状态（本机 Keychain 加密）", isOn: $store.rememberLogin)
-                    .tint(TrackClay.primary)
-                    .foregroundColor(TrackClay.ink)
-                    .font(.subheadline)
-                HStack(spacing: 8) {
-                    Button(action: {
-                        store.clearCredentials()
-                        store.showToast("已清除本机保存的登录信息")
-                    }) {
-                        Text("清除记住的登录")
-                            .font(.caption.bold())
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 9)
-                            .background(TrackClay.input)
-                            .foregroundColor(TrackClay.sub)
-                            .cornerRadius(10)
-                    }
-                    Button(action: {
-                        store.showToast("正在检查新版本…")
-                        store.checkForUpdate(silent: false)
-                    }) {
-                        Text("检查自动更新")
-                            .font(.caption.bold())
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 9)
-                            .background(TrackClay.surface)
-                            .foregroundColor(TrackClay.ink)
-                            .cornerRadius(10)
-                            .overlay(RoundedRectangle(cornerRadius: 10).stroke(TrackClay.border, lineWidth: 1))
-                    }
-                }
             }
         }
     }
@@ -493,6 +488,34 @@ struct ContentView: View {
         .padding(.bottom, 12)
         .background(TrackClay.surface)
         .overlay(Rectangle().fill(TrackClay.div).frame(height: 1), alignment: .top)
+    }
+
+    private func tickFirstOpenCountdown() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+            if !guideSeen && firstOpenCountdown > 0 {
+                firstOpenCountdown -= 1
+                if firstOpenCountdown > 0 {
+                    tickFirstOpenCountdown()
+                }
+            }
+        }
+    }
+
+    private func distPreset(_ title: String, km: Double) -> some View {
+        let selected = abs(store.distKm - km) < 0.05
+        return Button(action: { store.distKm = km }) {
+            Text(title)
+                .font(.caption.bold())
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
+                .background(selected ? TrackClay.primaryTint : TrackClay.input)
+                .foregroundColor(selected ? TrackClay.primaryDeep : TrackClay.ink)
+                .cornerRadius(10)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10)
+                        .stroke(selected ? TrackClay.primaryBorder : Color.clear, lineWidth: 1.2)
+                )
+        }
     }
 
     private func pacePreset(_ title: String, m: Int, s: Int) -> some View {
@@ -541,6 +564,169 @@ struct ContentView: View {
         .background(TrackClay.surface)
         .cornerRadius(18)
         .overlay(RoundedRectangle(cornerRadius: 18).stroke(TrackClay.div, lineWidth: 1))
+    }
+}
+
+/// 独立「设置」页面：合并环境检测弹窗 + 运行偏好 + 帮助与关于
+struct SettingsPageView: View {
+    @ObservedObject var store: RunStore
+    @Environment(\.dismiss) private var dismiss
+    var onOpenGuide: () -> Void
+    @State private var showEnvCheckDialog = false
+
+    var body: some View {
+        NavigationView {
+            ScrollView {
+                VStack(spacing: 12) {
+                    // 1. 环境检测（单独弹窗）
+                    Button(action: { showEnvCheckDialog = true }) {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("环境检测")
+                                    .font(.subheadline.bold())
+                                    .foregroundColor(TrackClay.ink)
+                                Text("前台防息屏、通知权限与内置操场检查")
+                                    .font(.caption)
+                                    .foregroundColor(TrackClay.sub)
+                            }
+                            Spacer()
+                            Text("● 就绪")
+                                .font(.caption.bold())
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .background(TrackClay.successTint)
+                                .foregroundColor(TrackClay.success)
+                                .cornerRadius(999)
+                            Image(systemName: "chevron.right")
+                                .font(.caption)
+                                .foregroundColor(TrackClay.sub)
+                        }
+                        .padding(14)
+                        .background(TrackClay.surface)
+                        .cornerRadius(16)
+                        .overlay(RoundedRectangle(cornerRadius: 16).stroke(TrackClay.div, lineWidth: 1))
+                    }
+
+                    // 2. 运行偏好
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("运行偏好")
+                            .font(.subheadline.bold())
+                            .foregroundColor(TrackClay.ink)
+                        Toggle("开始乐跑自动跳转网页", isOn: $store.autoJumpWeb)
+                            .tint(TrackClay.primary)
+                            .foregroundColor(TrackClay.ink)
+                            .font(.subheadline)
+                        Divider().background(TrackClay.div)
+                        Toggle("网页开始乐跑作为起跑触发", isOn: $store.webTriggerStart)
+                            .tint(TrackClay.primary)
+                            .foregroundColor(TrackClay.ink)
+                            .font(.subheadline)
+                        Divider().background(TrackClay.div)
+                        Toggle("记住登录状态（本机 Keychain 加密）", isOn: $store.rememberLogin)
+                            .tint(TrackClay.primary)
+                            .foregroundColor(TrackClay.ink)
+                            .font(.subheadline)
+                        Button(action: {
+                            store.clearCredentials()
+                            store.showToast("已清除本机保存的登录信息")
+                        }) {
+                            Text("清除已保存登录")
+                                .font(.caption.bold())
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 10)
+                                .background(TrackClay.input)
+                                .foregroundColor(TrackClay.sub)
+                                .cornerRadius(10)
+                        }
+                    }
+                    .padding(14)
+                    .background(TrackClay.surface)
+                    .cornerRadius(16)
+                    .overlay(RoundedRectangle(cornerRadius: 16).stroke(TrackClay.div, lineWidth: 1))
+
+                    // 3. 帮助与关于
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("帮助与关于")
+                            .font(.subheadline.bold())
+                            .foregroundColor(TrackClay.ink)
+                            .padding(.bottom, 2)
+
+                        Button(action: {
+                            store.showToast("正在检查新版本…")
+                            store.checkForUpdate(silent: false)
+                        }) {
+                            HStack {
+                                Text("检查自动更新 · 当前 v\(RunStore.currentAppVersion)")
+                                    .font(.subheadline)
+                                    .foregroundColor(TrackClay.ink)
+                                Spacer()
+                            }
+                            .padding(12)
+                            .background(TrackClay.input)
+                            .cornerRadius(10)
+                        }
+
+                        Button(action: onOpenGuide) {
+                            HStack {
+                                Text("使用须知与教程")
+                                    .font(.subheadline)
+                                    .foregroundColor(TrackClay.ink)
+                                Spacer()
+                            }
+                            .padding(12)
+                            .background(TrackClay.input)
+                            .cornerRadius(10)
+                        }
+
+                        Button(action: { store.restoreBuiltinSpots() }) {
+                            HStack {
+                                Text("恢复内置东大操场")
+                                    .font(.subheadline)
+                                    .foregroundColor(TrackClay.ink)
+                                Spacer()
+                            }
+                            .padding(12)
+                            .background(TrackClay.input)
+                            .cornerRadius(10)
+                        }
+
+                        if let repoUrl = URL(string: "https://github.com/laih1/NEU-CampusRun/releases") {
+                            Link(destination: repoUrl) {
+                                HStack {
+                                    Text("开源仓库 · GitHub Releases")
+                                        .font(.subheadline)
+                                        .foregroundColor(TrackClay.sub)
+                                    Spacer()
+                                }
+                                .padding(12)
+                                .background(TrackClay.input)
+                                .cornerRadius(10)
+                            }
+                        }
+                    }
+                    .padding(14)
+                    .background(TrackClay.surface)
+                    .cornerRadius(16)
+                    .overlay(RoundedRectangle(cornerRadius: 16).stroke(TrackClay.div, lineWidth: 1))
+                }
+                .padding(14)
+            }
+            .background(TrackClay.bg.ignoresSafeArea())
+            .navigationTitle("设置")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成") { dismiss() }
+                        .foregroundColor(TrackClay.primary)
+                }
+            }
+            .alert("环境检测", isPresented: $showEnvCheckDialog) {
+                Button("恢复内置操场") { store.restoreBuiltinSpots() }
+                Button("我知道了", role: .cancel) {}
+            } message: {
+                Text("• 前台防息屏：跑步时自动保持屏幕常亮\n• 内置操场：当前已配置 \(store.spots.count) 个操场\n• 提醒：iOS 切后台会冻结网页，跑步时请保持 App 在前台")
+            }
+        }
     }
 }
 

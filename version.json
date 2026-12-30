@@ -1,10 +1,10 @@
 {
-  "versionCode": 2,
-  "versionName": "1.1",
-  "releaseNotes": "- 精校三大操场跑道轨迹并优化拟真度\n- 全新 Track Clay 界面与交互优化\n- 新增本机加密记住登录\n- 新增启动自动检查更新",
-  "apkUrl": "https://github.com/laih1/NEU-CampusRun/releases/download/v1.1/CampusRun-v1.1.apk",
-  "mirrorApkUrl": "https://ghfast.top/https://github.com/laih1/NEU-CampusRun/releases/download/v1.1/CampusRun-v1.1.apk",
-  "releasePageUrl": "https://github.com/laih1/NEU-CampusRun/releases/tag/v1.1",
-  "iosScriptVersion": "1.1.0",
+  "versionCode": 3,
+  "versionName": "1.2",
+  "releaseNotes": "- 新增独立设置页（整合环境检测、运行偏好、自动更新）\n- 首页改为更清爽的单行横排操场选择\n- 更换极简白瓷三线滑块悬浮球图标\n- 优化内置浏览器交互与启动自动更新检测",
+  "apkUrl": "https://github.com/laih1/NEU-CampusRun/releases/download/v1.2/CampusRun-v1.2.apk",
+  "mirrorApkUrl": "https://ghfast.top/https://github.com/laih1/NEU-CampusRun/releases/download/v1.2/CampusRun-v1.2.apk",
+  "releasePageUrl": "https://github.com/laih1/NEU-CampusRun/releases/tag/v1.2",
+  "iosScriptVersion": "1.2.0",
   "iosScriptUrl": "https://raw.githubusercontent.com/laih1/NEU-CampusRun/main/ios/safari/CampusRun-iOS.user.js"
 }

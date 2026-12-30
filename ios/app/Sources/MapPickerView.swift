@@ -52,7 +52,7 @@ struct MapPickerView: View {
                     Spacer()
                     VStack(spacing: 10) {
                         HStack(spacing: 8) {
-                            quickJump("浑南田径场", lat: 41.651258, lng: 123.413925, hd: 0.2, st: 85.00, rd: 41.00)
+                            quickJump("浑南", lat: 41.651258, lng: 123.413925, hd: 0.2, st: 85.00, rd: 41.00)
                             quickJump("五五", lat: 41.762906, lng: 123.407957, hd: 3.6, st: 86.00, rd: 40.50)
                             quickJump("五四", lat: 41.765288, lng: 123.417234, hd: 3.7, st: 87.50, rd: 40.80)
                         }

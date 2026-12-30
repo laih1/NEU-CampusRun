@@ -18,7 +18,7 @@ struct PlaygroundSpot: Identifiable, Codable, Equatable {
     }
 
     static let builtinNeu: [PlaygroundSpot] = [
-        PlaygroundSpot(id: "neu-hunnan", name: "浑南田径场", lat: 41.651258, lng: 123.413925, heading: 0.20, straight: 85.00, radius: 41.00),
+        PlaygroundSpot(id: "neu-hunnan", name: "浑南", lat: 41.651258, lng: 123.413925, heading: 0.20, straight: 85.00, radius: 41.00),
         PlaygroundSpot(id: "neu-wuwu", name: "五五", lat: 41.762906, lng: 123.407957, heading: 3.57, straight: 86.00, radius: 40.50),
         PlaygroundSpot(id: "neu-wusi", name: "五四", lat: 41.765288, lng: 123.417234, heading: 3.72, straight: 87.50, radius: 40.80)
     ]
@@ -126,6 +126,7 @@ final class RunStore: ObservableObject {
     @Published var lastNeuRunUrl: String = "" { didSet { persist() } }
     @Published var lastNeuRunUrlWebVpn: String = "" { didSet { persist() } }
     @Published var lastNeuRunUrlCampus: String = "" { didSet { persist() } }
+    @Published var lastRouteCampus: Bool = false { didSet { persist() } }
 
     @Published var isRunning: Bool = false
     @Published var isStandby: Bool = false
@@ -533,6 +534,11 @@ final class RunStore: ObservableObject {
                 }
                 ud.set(true, forKey: "cr_spots_calibrated_v2")
             }
+            for i in decoded.indices {
+                if decoded[i].id == "neu-hunnan" && decoded[i].name == "浑南田径场" {
+                    decoded[i].name = "浑南"
+                }
+            }
             spots = decoded
         } else {
             spots = PlaygroundSpot.builtinNeu
@@ -550,6 +556,7 @@ final class RunStore: ObservableObject {
         lastNeuRunUrl = ud.string(forKey: "cr_last_neu_url") ?? ""
         lastNeuRunUrlWebVpn = ud.string(forKey: "cr_last_neu_url_webvpn") ?? ""
         lastNeuRunUrlCampus = ud.string(forKey: "cr_last_neu_url_campus") ?? ""
+        lastRouteCampus = ud.bool(forKey: "cr_last_route_campus")
     }
 
     private func persist() {
@@ -569,6 +576,7 @@ final class RunStore: ObservableObject {
         ud.set(lastNeuRunUrl, forKey: "cr_last_neu_url")
         ud.set(lastNeuRunUrlWebVpn, forKey: "cr_last_neu_url_webvpn")
         ud.set(lastNeuRunUrlCampus, forKey: "cr_last_neu_url_campus")
+        ud.set(lastRouteCampus, forKey: "cr_last_route_campus")
     }
 
     // MARK: - Keychain 本地加密记住登录
@@ -616,7 +624,7 @@ final class RunStore: ObservableObject {
     }
 
     // MARK: - 自动检查更新
-    static let currentAppVersion = "1.1"
+    static let currentAppVersion = "1.2"
 
     func checkForUpdate(silent: Bool) {
         let ts = Int(Date().timeIntervalSince1970 / 60)
