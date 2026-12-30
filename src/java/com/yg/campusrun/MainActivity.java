@@ -2165,13 +2165,12 @@ public class MainActivity extends Activity {
         boolean mockOk = mockAllowed();
         boolean ready = locOk && mockOk;
         if (tvEnvPill != null) {
-            boolean hasUpd = pendingUpdateInfo != null;
-            if (ready && !hasUpd) {
+            if (ready) {
                 tvEnvPill.setText("设置");
                 tvEnvPill.setTextColor(C_TEXT);
                 tvEnvPill.setBackground(ripple(roundStroke(C_SURFACE, 99f, C_BORDER)));
             } else {
-                tvEnvPill.setText(hasUpd && ready ? "● 设置 · 新版" : "● 设置");
+                tvEnvPill.setText("● 设置");
                 tvEnvPill.setTextColor(C_MAIN_DEEP);
                 tvEnvPill.setBackground(ripple(roundStroke(C_MAIN_BG, 99f, C_MAIN_BORDER)));
             }

@@ -168,7 +168,7 @@ struct ContentView: View {
             Text("确定要删除「\(pendingDeleteSpot?.name ?? "")」吗？内置操场可在设置页随时恢复。")
         }
         .alert("发现新版本 v\(store.availableUpdateVersion ?? "")", isPresented: Binding(
-            get: { store.availableUpdateVersion != nil },
+            get: { store.availableUpdateVersion != nil && !showSettings },
             set: { if !$0 { store.availableUpdateVersion = nil } }
         )) {
             if let u = URL(string: store.availableUpdateUrl) {
@@ -739,6 +739,19 @@ struct SettingsPageView: View {
                 Button("我知道了", role: .cancel) {}
             } message: {
                 Text("• 前台防息屏：跑步时自动保持屏幕常亮\n• 内置操场：当前已配置 \(store.spots.count) 个操场\n• 提醒：iOS 切后台会冻结网页，跑步时请保持 App 在前台")
+            }
+            .alert("发现新版本 v\(store.availableUpdateVersion ?? "")", isPresented: Binding(
+                get: { store.availableUpdateVersion != nil },
+                set: { if !$0 { store.availableUpdateVersion = nil } }
+            )) {
+                if let u = URL(string: store.availableUpdateUrl) {
+                    Link("前往下载更新", destination: u)
+                }
+                Button("稍后再说", role: .cancel) {
+                    store.availableUpdateVersion = nil
+                }
+            } message: {
+                Text(store.availableUpdateNotes)
             }
         }
     }
