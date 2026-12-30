@@ -112,6 +112,8 @@ public class NeuBrowserActivity extends Activity {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private boolean polling = false;
     private boolean floatOpen = false;
+    private int savedBallLeft = -1;
+    private int savedBallTop = -1;
     private int lastUiMode = -1; // 0=idle 1=standby 2=moving
     private String lastDistText = "";
     private long lastAutoJumpMs = 0L;
@@ -332,7 +334,10 @@ public class NeuBrowserActivity extends Activity {
     // ---------------- 页内可拖动悬浮控制工具（图标缩小态 + 透明展开底） ----------------
 
     private void buildFloatingTool(final FrameLayout parent) {
+        parent.setClipChildren(false);
         floatContainer = new FrameLayout(this);
+        floatContainer.setClipChildren(false);
+        floatContainer.setClipToPadding(false);
         FrameLayout.LayoutParams cLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         cLp.gravity = Gravity.TOP | Gravity.START;
@@ -343,7 +348,7 @@ public class NeuBrowserActivity extends Activity {
         int resId = getResources().getIdentifier("ic_float_ctrl", "drawable", getPackageName());
         if (resId == 0) resId = getResources().getIdentifier("ic_launcher", "drawable", getPackageName());
         if (resId != 0) ivFab.setImageResource(resId);
-        ivFab.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        ivFab.setScaleType(ImageView.ScaleType.FIT_CENTER);
         ivFab.setContentDescription("悬浮控制球，点击展开跑步控制面板");
         ivFab.setClickable(true);
         ivFab.setFocusable(true);
@@ -353,15 +358,17 @@ public class NeuBrowserActivity extends Activity {
                 toggleFloatPanel();
             }
         });
-        ivFab.setElevation(dp(8));
         if (Build.VERSION.SDK_INT >= 21) {
+            ivFab.setElevation(dp(4));
             ivFab.setOutlineProvider(new ViewOutlineProvider() {
                 @Override
                 public void getOutline(View view, Outline outline) {
-                    outline.setOval(0, 0, view.getWidth(), view.getHeight());
+                    int inset = dp(2);
+                    outline.setOval(inset, inset, Math.max(inset + 1, view.getWidth() - inset),
+                            Math.max(inset + 1, view.getHeight() - inset));
                 }
             });
-            ivFab.setClipToOutline(true);
+            ivFab.setClipToOutline(false);
         }
 
         ivFab.setOnTouchListener(new View.OnTouchListener() {
@@ -516,6 +523,37 @@ public class NeuBrowserActivity extends Activity {
     private void toggleFloatPanel() {
         floatOpen = !floatOpen;
         if (floatDismissMask != null) floatDismissMask.setVisibility(floatOpen ? View.VISIBLE : View.GONE);
+        if (floatContainer != null && floatContainer.getParent() instanceof View) {
+            final View parent = (View) floatContainer.getParent();
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) floatContainer.getLayoutParams();
+            if (floatOpen) {
+                savedBallLeft = lp.leftMargin;
+                savedBallTop = lp.topMargin;
+                // 展开前先按面板真实宽度（168dp 内容 + 左右各 10dp 内边距）钳制位置，避免被右边缘压扁测量
+                int targetW = dp(188);
+                int targetH = dp(248);
+                int pw = parent.getWidth();
+                int ph = parent.getHeight();
+                if (pw > 0) {
+                    int maxL = Math.max(dp(8), pw - targetW - dp(8));
+                    lp.leftMargin = Math.max(dp(8), Math.min(maxL, lp.leftMargin));
+                }
+                if (ph > 0) {
+                    int maxT = Math.max(dp(8), ph - targetH - dp(8));
+                    lp.topMargin = Math.max(dp(8), Math.min(maxT, lp.topMargin));
+                }
+                floatContainer.setLayoutParams(lp);
+            } else if (savedBallLeft >= 0 && savedBallTop >= 0) {
+                int ballSize = dp(46);
+                int pw = parent.getWidth();
+                int ph = parent.getHeight();
+                int maxL = pw > 0 ? Math.max(0, pw - ballSize) : savedBallLeft;
+                int maxT = ph > 0 ? Math.max(0, ph - ballSize) : savedBallTop;
+                lp.leftMargin = Math.max(0, Math.min(maxL, savedBallLeft));
+                lp.topMargin = Math.max(0, Math.min(maxT, savedBallTop));
+                floatContainer.setLayoutParams(lp);
+            }
+        }
         if (ivFab != null) ivFab.setVisibility(floatOpen ? View.GONE : View.VISIBLE);
         if (floatPanel != null) floatPanel.setVisibility(floatOpen ? View.VISIBLE : View.GONE);
         if (floatOpen && floatContainer != null && floatContainer.getParent() instanceof View) {
@@ -525,15 +563,17 @@ public class NeuBrowserActivity extends Activity {
                 public void run() {
                     if (!floatOpen || floatContainer == null) return;
                     FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) floatContainer.getLayoutParams();
-                    int panelW = floatContainer.getWidth() > 0 ? floatContainer.getWidth() : dp(192);
-                    int panelH = floatContainer.getHeight() > 0 ? floatContainer.getHeight() : dp(236);
+                    int panelW = Math.max(dp(188), floatPanel != null ? floatPanel.getWidth() : 0);
+                    int panelH = Math.max(dp(220), floatPanel != null ? floatPanel.getHeight() : 0);
                     int maxL = Math.max(dp(8), parent.getWidth() - panelW - dp(8));
                     int maxT = Math.max(dp(8), parent.getHeight() - panelH - dp(8));
-                    if (lp.leftMargin > maxL) lp.leftMargin = maxL;
-                    if (lp.topMargin > maxT) lp.topMargin = maxT;
-                    if (lp.leftMargin < dp(8)) lp.leftMargin = dp(8);
-                    if (lp.topMargin < dp(8)) lp.topMargin = dp(8);
-                    floatContainer.setLayoutParams(lp);
+                    int newL = Math.max(dp(8), Math.min(maxL, lp.leftMargin));
+                    int newT = Math.max(dp(8), Math.min(maxT, lp.topMargin));
+                    if (newL != lp.leftMargin || newT != lp.topMargin) {
+                        lp.leftMargin = newL;
+                        lp.topMargin = newT;
+                        floatContainer.setLayoutParams(lp);
+                    }
                 }
             });
         }
