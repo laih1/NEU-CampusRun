@@ -10,10 +10,11 @@
 *.p12
 *.mobileprovision
 
-# Build outputs & release binaries (upload via GitHub Releases)
+# Build outputs & release binaries (upload via GitHub Releases; keep CDN latest APK)
 /build/
 /dist/
 *.apk
+!/releases/CampusRun-latest.apk
 *.ipa
 *.aab
 *.dex

@@ -625,69 +625,88 @@ final class RunStore: ObservableObject {
     }
 
     // MARK: - 自动检查更新
-    static let currentAppVersion = "1.2"
+    static let currentAppVersion = "1.1"
 
     func checkForUpdate(silent: Bool) {
         let ts = Int(Date().timeIntervalSince1970 / 60)
-        // 1. 优先直连 GitHub Releases API（零缓存实时生效）
-        let apiUrl = "https://api.github.com/repos/laih1/NEU-CampusRun/releases/latest"
-        let jsonUrls = [
-            "https://raw.githubusercontent.com/laih1/NEU-CampusRun/main/version.json?t=\(ts)",
-            "https://cdn.jsdelivr.net/gh/laih1/NEU-CampusRun@main/version.json?t=\(ts)",
-            "https://ghfast.top/https://raw.githubusercontent.com/laih1/NEU-CampusRun/main/version.json?t=\(ts)"
+        // 4 源并发竞速（cdn.jsdelivr.net / ghproxy.net / gh-proxy.com / GitHub API），发现新版本立刻弹出
+        let sources: [(url: String, isApi: Bool)] = [
+            ("https://cdn.jsdelivr.net/gh/laih1/NEU-CampusRun@main/version.json?t=\(ts)", false),
+            ("https://ghproxy.net/https://raw.githubusercontent.com/laih1/NEU-CampusRun/main/version.json?t=\(ts)", false),
+            ("https://gh-proxy.com/https://raw.githubusercontent.com/laih1/NEU-CampusRun/main/version.json?t=\(ts)", false),
+            ("https://api.github.com/repos/laih1/NEU-CampusRun/releases/latest", true)
         ]
-        func applyVersion(_ ver: String, notes: String, page: String) {
-            DispatchQueue.main.async {
-                if ver.compare(Self.currentAppVersion, options: .numeric) == .orderedDescending {
-                    self.latestFoundVersion = ver
-                    self.availableUpdateVersion = ver
-                    self.availableUpdateNotes = notes
-                    self.availableUpdateUrl = page
-                } else {
-                    self.latestFoundVersion = nil
-                    if !silent {
-                        self.showToast("当前已是最新版本 v\(Self.currentAppVersion)")
-                    }
+        var finishedCount = 0
+        var resolved = false
+        var bestVer: String? = nil
+        var bestNotes = "优化体验并修复已知问题"
+        var bestPage = "https://github.com/laih1/NEU-CampusRun/releases/latest"
+
+        func finishWithResult() {
+            guard !resolved else { return }
+            resolved = true
+            if let ver = bestVer, ver.compare(Self.currentAppVersion, options: .numeric) == .orderedDescending {
+                self.latestFoundVersion = ver
+                self.availableUpdateVersion = ver
+                self.availableUpdateNotes = bestNotes
+                self.availableUpdateUrl = bestPage
+            } else if bestVer != nil {
+                self.latestFoundVersion = nil
+                if !silent {
+                    self.showToast("当前已是最新版本 v\(Self.currentAppVersion)")
                 }
+            } else if !silent {
+                self.showToast("检查更新失败，请稍后重试")
             }
         }
-        func tryJson(_ idx: Int) {
-            guard idx < jsonUrls.count, let u = URL(string: jsonUrls[idx]) else {
-                if !silent { showToast("检查更新失败，请稍后重试") }
-                return
-            }
-            var req = URLRequest(url: u, timeoutInterval: 4.5)
-            req.setValue("CampusRun/1.2", forHTTPHeaderField: "User-Agent")
-            URLSession.shared.dataTask(with: req) { data, _, _ in
-                if let data = data,
-                   let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                   let ver = json["versionName"] as? String, !ver.isEmpty {
-                    let notes = (json["releaseNotes"] as? String) ?? "优化体验并修复已知问题"
-                    let page = (json["releasePageUrl"] as? String) ?? "https://github.com/laih1/NEU-CampusRun/releases/latest"
-                    applyVersion(ver, notes: notes, page: page)
-                } else {
-                    tryJson(idx + 1)
+
+        for src in sources {
+            guard let u = URL(string: src.url) else {
+                DispatchQueue.main.async {
+                    finishedCount += 1
+                    if finishedCount >= sources.count { finishWithResult() }
                 }
-            }.resume()
-        }
-        if let u = URL(string: apiUrl) {
-            var req = URLRequest(url: u, timeoutInterval: 4.5)
-            req.setValue("CampusRun/1.2", forHTTPHeaderField: "User-Agent")
+                continue
+            }
+            var req = URLRequest(url: u, timeoutInterval: 3.5)
+            req.setValue("CampusRun/\(Self.currentAppVersion)", forHTTPHeaderField: "User-Agent")
             req.setValue("application/json", forHTTPHeaderField: "Accept")
             URLSession.shared.dataTask(with: req) { data, _, _ in
+                var parsedVer: String? = nil
+                var parsedNotes = "优化体验并修复已知问题"
+                var parsedPage = "https://github.com/laih1/NEU-CampusRun/releases/latest"
                 if let data = data,
-                   let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                   let rawTag = json["tag_name"] as? String, !rawTag.isEmpty {
-                    let ver = rawTag.hasPrefix("v") || rawTag.hasPrefix("V") ? String(rawTag.dropFirst()) : rawTag
-                    let notes = (json["body"] as? String) ?? "优化体验并修复已知问题"
-                    let page = (json["html_url"] as? String) ?? "https://github.com/laih1/NEU-CampusRun/releases/latest"
-                    applyVersion(ver, notes: notes, page: page)
-                } else {
-                    tryJson(0)
+                   let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                    if src.isApi {
+                        if let rawTag = json["tag_name"] as? String, !rawTag.isEmpty {
+                            parsedVer = (rawTag.hasPrefix("v") || rawTag.hasPrefix("V")) ? String(rawTag.dropFirst()) : rawTag
+                            parsedNotes = (json["body"] as? String) ?? parsedNotes
+                            parsedPage = (json["html_url"] as? String) ?? parsedPage
+                        }
+                    } else if let ver = json["versionName"] as? String, !ver.isEmpty {
+                        parsedVer = ver
+                        parsedNotes = (json["releaseNotes"] as? String) ?? parsedNotes
+                        parsedPage = (json["releasePageUrl"] as? String) ?? parsedPage
+                    }
+                }
+                DispatchQueue.main.async {
+                    finishedCount += 1
+                    if let v = parsedVer {
+                        if bestVer == nil || v.compare(bestVer!, options: .numeric) == .orderedDescending {
+                            bestVer = v
+                            bestNotes = parsedNotes
+                            bestPage = parsedPage
+                        }
+                        if v.compare(Self.currentAppVersion, options: .numeric) == .orderedDescending {
+                            finishWithResult()
+                            return
+                        }
+                    }
+                    if finishedCount >= sources.count {
+                        finishWithResult()
+                    }
                 }
             }.resume()
-        } else {
-            tryJson(0)
         }
     }
 }

@@ -237,13 +237,13 @@ public class MainActivity extends Activity {
         } else if (!hasFineLocation()) {
             requestNeededPermissions();
         }
-        // 启动后静默检查新版本（12 小时内最多检查一次）
-        ui.postDelayed(new Runnable() {
+        // 每次启动应用立即静默检测更新（4 源并行竞速），有新版即刻弹窗
+        ui.post(new Runnable() {
             @Override
             public void run() {
                 if (!isFinishing()) checkForUpdate(true);
             }
-        }, 1600L);
+        });
     }
 
     @Override

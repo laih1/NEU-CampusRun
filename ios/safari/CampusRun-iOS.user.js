@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         校园乐跑助手 iOS Safari 版
 // @namespace    com.yg.campusrun.ios.safari
-// @version      1.2.0
+// @version      1.1.0
 // @description  iOS Safari 专用：逆时针操场轨迹模拟定位 + 摄像头点位过滤 + 配速距离控制
 // @author       CampusRun
 // @homepageURL  https://github.com/laih1/NEU-CampusRun
@@ -1439,7 +1439,7 @@
   }
 
   // 自动检查脚本更新（发现新版本时弹窗提醒）
-  var SCRIPT_VER = '1.2.0';
+  var SCRIPT_VER = '1.1.0';
   function cmpVer(a, b) {
     var pa = String(a || '0').split('.'), pb = String(b || '0').split('.');
     for (var i = 0; i < Math.max(pa.length, pb.length); i++) {
@@ -1452,8 +1452,9 @@
     if (!IS_RUN_PAGE || typeof fetch !== 'function') return;
     var ts = Math.floor(Date.now() / 60000);
     var urls = [
-      'https://ghfast.top/https://raw.githubusercontent.com/laih1/NEU-CampusRun/main/version.json?t=' + ts,
-      'https://cdn.jsdelivr.net/gh/laih1/NEU-CampusRun@main/version.json?t=' + ts
+      'https://cdn.jsdelivr.net/gh/laih1/NEU-CampusRun@main/version.json?t=' + ts,
+      'https://ghproxy.net/https://raw.githubusercontent.com/laih1/NEU-CampusRun/main/version.json?t=' + ts,
+      'https://gh-proxy.com/https://raw.githubusercontent.com/laih1/NEU-CampusRun/main/version.json?t=' + ts
     ];
     function tryIdx(i) {
       if (i >= urls.length) return;
@@ -1488,7 +1489,7 @@
         }
       }).catch(function () { tryIdx(i + 1); });
     }
-    setTimeout(function () { tryIdx(0); }, 1800);
+    setTimeout(function () { tryIdx(0); }, 400);
   }
 
   if (document.readyState === 'loading') {

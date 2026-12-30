@@ -1,10 +1,15 @@
 {
-  "versionCode": 3,
-  "versionName": "1.2",
-  "releaseNotes": "- 修复 iOS 独立 App 设置页弹窗及编译问题\n- 优化自动更新检测与镜像下载链路",
-  "apkUrl": "https://github.com/laih1/NEU-CampusRun/releases/download/v1.2/CampusRun-v1.2.apk",
-  "mirrorApkUrl": "https://ghfast.top/https://github.com/laih1/NEU-CampusRun/releases/download/v1.2/CampusRun-v1.2.apk",
-  "releasePageUrl": "https://github.com/laih1/NEU-CampusRun/releases/tag/v1.2",
-  "iosScriptVersion": "1.2.0",
-  "iosScriptUrl": "https://raw.githubusercontent.com/laih1/NEU-CampusRun/main/ios/safari/CampusRun-iOS.user.js"
+  "versionCode": 2,
+  "versionName": "1.1",
+  "releaseNotes": "- 新增独立设置页（整合环境检测、运行偏好、自动更新）\n- 首页改为更清爽的单行横排操场选择与极简悬浮球\n- 升级 4 源并行秒级更新检测与 jsDelivr CDN 极速下载\n- 修复悬浮窗右边缘裁切与阴影底框问题",
+  "apkUrl": "https://github.com/laih1/NEU-CampusRun/releases/download/v1.1/CampusRun-v1.1.apk",
+  "mirrorApkUrl": "https://cdn.jsdelivr.net/gh/laih1/NEU-CampusRun@main/releases/CampusRun-latest.apk",
+  "mirrorApkUrls": [
+    "https://cdn.jsdelivr.net/gh/laih1/NEU-CampusRun@main/releases/CampusRun-latest.apk",
+    "https://ghproxy.net/https://github.com/laih1/NEU-CampusRun/releases/download/v1.1/CampusRun-v1.1.apk",
+    "https://gh-proxy.com/https://github.com/laih1/NEU-CampusRun/releases/download/v1.1/CampusRun-v1.1.apk"
+  ],
+  "releasePageUrl": "https://github.com/laih1/NEU-CampusRun/releases/tag/v1.1",
+  "iosScriptVersion": "1.1.0",
+  "iosScriptUrl": "https://cdn.jsdelivr.net/gh/laih1/NEU-CampusRun@main/ios/safari/CampusRun-iOS.user.js"
 }
