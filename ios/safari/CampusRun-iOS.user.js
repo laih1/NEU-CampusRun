@@ -1438,10 +1438,64 @@
     renderStep1Risk();
   }
 
+  // 自动检查脚本更新（发现新版本时弹窗提醒）
+  var SCRIPT_VER = '1.1.0';
+  function cmpVer(a, b) {
+    var pa = String(a || '0').split('.'), pb = String(b || '0').split('.');
+    for (var i = 0; i < Math.max(pa.length, pb.length); i++) {
+      var va = parseInt(pa[i] || '0', 10) || 0, vb = parseInt(pb[i] || '0', 10) || 0;
+      if (va !== vb) return va > vb ? 1 : -1;
+    }
+    return 0;
+  }
+  function checkScriptUpdate() {
+    if (!IS_RUN_PAGE || typeof fetch !== 'function') return;
+    var ts = Math.floor(Date.now() / 60000);
+    var urls = [
+      'https://ghfast.top/https://raw.githubusercontent.com/laih1/NEU-CampusRun/main/version.json?t=' + ts,
+      'https://cdn.jsdelivr.net/gh/laih1/NEU-CampusRun@main/version.json?t=' + ts
+    ];
+    function tryIdx(i) {
+      if (i >= urls.length) return;
+      fetch(urls[i], { cache: 'no-store' }).then(function (r) {
+        if (!r.ok) throw new Error('http');
+        return r.json();
+      }).then(function (d) {
+        if (!d || !d.iosScriptVersion) return;
+        var ignored = '';
+        try { ignored = localStorage.getItem('cr_ios_ignore_ver') || ''; } catch (e) {}
+        if (cmpVer(d.iosScriptVersion, SCRIPT_VER) > 0 && d.iosScriptVersion !== ignored) {
+          var m = document.createElement('div');
+          m.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:rgba(24,24,27,.48);display:flex;align-items:center;justify-content:center;padding:20px;font-family:-apple-system,BlinkMacSystemFont,sans-serif;';
+          m.innerHTML =
+            '<div style="width:100%;max-width:320px;background:#FFFFFF;border-radius:20px;padding:20px;box-shadow:0 20px 50px rgba(0,0,0,.22);color:#18181B;">' +
+              '<div style="font-size:16px;font-weight:800;margin-bottom:6px;">发现新版本 v' + d.iosScriptVersion + '</div>' +
+              '<div style="font-size:13px;line-height:1.6;color:#66625B;white-space:pre-line;margin-bottom:14px;">' + (d.releaseNotes || '优化体验并修复已知问题') + '</div>' +
+              '<a href="' + (d.iosScriptUrl || 'https://github.com/laih1/NEU-CampusRun/releases/latest') + '" target="_blank" rel="noopener" style="display:block;text-align:center;padding:11px 0;border-radius:999px;background:#C84B31;color:#FFFFFF;font-size:14px;font-weight:700;text-decoration:none;margin-bottom:8px;">前往更新脚本</a>' +
+              '<div style="display:flex;gap:8px;">' +
+                '<button id="cr-upd-ign" style="flex:1;padding:9px 0;border:none;border-radius:999px;background:#EFECE6;color:#66625B;font-size:12.5px;font-weight:600;">忽略此版</button>' +
+                '<button id="cr-upd-cls" style="flex:1;padding:9px 0;border:none;border-radius:999px;background:#EFECE6;color:#18181B;font-size:12.5px;font-weight:600;">稍后再说</button>' +
+              '</div>' +
+            '</div>';
+          document.body.appendChild(m);
+          m.querySelector('#cr-upd-ign').onclick = function () {
+            try { localStorage.setItem('cr_ios_ignore_ver', d.iosScriptVersion); } catch (e) {}
+            if (m.parentNode) m.parentNode.removeChild(m);
+          };
+          m.querySelector('#cr-upd-cls').onclick = function () {
+            if (m.parentNode) m.parentNode.removeChild(m);
+          };
+        }
+      }).catch(function () { tryIdx(i + 1); });
+    }
+    setTimeout(function () { tryIdx(0); }, 1800);
+  }
+
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', buildUI, { once: true });
+    document.addEventListener('DOMContentLoaded', function () { buildUI(); checkScriptUpdate(); }, { once: true });
   } else {
     buildUI();
+    checkScriptUpdate();
   }
   } // end crPageMain
 })();
