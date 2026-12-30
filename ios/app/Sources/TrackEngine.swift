@@ -121,6 +121,7 @@ final class RunStore: ObservableObject {
     @Published var rfExclude: Set<String> = [] { didSet { persist() } }
     @Published var rfOff: Bool = false { didSet { persist() } }
     @Published var availableUpdateVersion: String? = nil
+    @Published var latestFoundVersion: String? = nil
     @Published var availableUpdateNotes: String = ""
     @Published var availableUpdateUrl: String = "https://github.com/laih1/NEU-CampusRun/releases/latest"
     @Published var lastNeuRunUrl: String = "" { didSet { persist() } }
@@ -628,39 +629,65 @@ final class RunStore: ObservableObject {
 
     func checkForUpdate(silent: Bool) {
         let ts = Int(Date().timeIntervalSince1970 / 60)
-        let urls = [
-            "https://ghfast.top/https://raw.githubusercontent.com/laih1/NEU-CampusRun/main/version.json?t=\(ts)",
+        // 1. 优先直连 GitHub Releases API（零缓存实时生效）
+        let apiUrl = "https://api.github.com/repos/laih1/NEU-CampusRun/releases/latest"
+        let jsonUrls = [
             "https://raw.githubusercontent.com/laih1/NEU-CampusRun/main/version.json?t=\(ts)",
-            "https://cdn.jsdelivr.net/gh/laih1/NEU-CampusRun@main/version.json?t=\(ts)"
+            "https://cdn.jsdelivr.net/gh/laih1/NEU-CampusRun@main/version.json?t=\(ts)",
+            "https://ghfast.top/https://raw.githubusercontent.com/laih1/NEU-CampusRun/main/version.json?t=\(ts)"
         ]
-        func tryNext(_ idx: Int) {
-            guard idx < urls.count, let u = URL(string: urls[idx]) else {
+        func applyVersion(_ ver: String, notes: String, page: String) {
+            DispatchQueue.main.async {
+                if ver.compare(Self.currentAppVersion, options: .numeric) == .orderedDescending {
+                    self.latestFoundVersion = ver
+                    self.availableUpdateVersion = ver
+                    self.availableUpdateNotes = notes
+                    self.availableUpdateUrl = page
+                } else {
+                    self.latestFoundVersion = nil
+                    if !silent {
+                        self.showToast("当前已是最新版本 v\(Self.currentAppVersion)")
+                    }
+                }
+            }
+        }
+        func tryJson(_ idx: Int) {
+            guard idx < jsonUrls.count, let u = URL(string: jsonUrls[idx]) else {
                 if !silent { showToast("检查更新失败，请稍后重试") }
                 return
             }
-            var req = URLRequest(url: u, timeoutInterval: 5.0)
-            req.setValue("CampusRun/2.0", forHTTPHeaderField: "User-Agent")
-            URLSession.shared.dataTask(with: req) { [weak self] data, resp, _ in
-                guard let self = self else { return }
+            var req = URLRequest(url: u, timeoutInterval: 4.5)
+            req.setValue("CampusRun/1.2", forHTTPHeaderField: "User-Agent")
+            URLSession.shared.dataTask(with: req) { data, _, _ in
                 if let data = data,
                    let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                    let ver = json["versionName"] as? String, !ver.isEmpty {
                     let notes = (json["releaseNotes"] as? String) ?? "优化体验并修复已知问题"
                     let page = (json["releasePageUrl"] as? String) ?? "https://github.com/laih1/NEU-CampusRun/releases/latest"
-                    DispatchQueue.main.async {
-                        if ver.compare(Self.currentAppVersion, options: .numeric) == .orderedDescending {
-                            self.availableUpdateVersion = ver
-                            self.availableUpdateNotes = notes
-                            self.availableUpdateUrl = page
-                        } else if !silent {
-                            self.showToast("当前已是最新版本 v\(Self.currentAppVersion)")
-                        }
-                    }
+                    applyVersion(ver, notes: notes, page: page)
                 } else {
-                    tryNext(idx + 1)
+                    tryJson(idx + 1)
                 }
             }.resume()
         }
-        tryNext(0)
+        if let u = URL(string: apiUrl) {
+            var req = URLRequest(url: u, timeoutInterval: 4.5)
+            req.setValue("CampusRun/1.2", forHTTPHeaderField: "User-Agent")
+            req.setValue("application/json", forHTTPHeaderField: "Accept")
+            URLSession.shared.dataTask(with: req) { data, _, _ in
+                if let data = data,
+                   let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                   let rawTag = json["tag_name"] as? String, !rawTag.isEmpty {
+                    let ver = rawTag.hasPrefix("v") || rawTag.hasPrefix("V") ? String(rawTag.dropFirst()) : rawTag
+                    let notes = (json["body"] as? String) ?? "优化体验并修复已知问题"
+                    let page = (json["html_url"] as? String) ?? "https://github.com/laih1/NEU-CampusRun/releases/latest"
+                    applyVersion(ver, notes: notes, page: page)
+                } else {
+                    tryJson(0)
+                }
+            }.resume()
+        } else {
+            tryJson(0)
+        }
     }
 }

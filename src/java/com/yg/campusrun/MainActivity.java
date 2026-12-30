@@ -181,6 +181,7 @@ public class MainActivity extends Activity {
     private boolean polling = false;
     private boolean lastRunState = false;
     private boolean runUiInited = false;
+    private UpdateManager.UpdateInfo pendingUpdateInfo = null;
     private boolean hasSavedPlayground = false;
     private double savedMapZoom = 17.6;
     private String lastMatchInfo = "";
@@ -1257,8 +1258,12 @@ public class MainActivity extends Activity {
         tvCheckUpdateBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                toast("正在检查新版本…");
-                checkForUpdate(false);
+                if (pendingUpdateInfo != null) {
+                    showUpdateDialog(pendingUpdateInfo);
+                } else {
+                    toast("正在检查新版本…");
+                    checkForUpdate(false);
+                }
             }
         });
 
@@ -2160,16 +2165,18 @@ public class MainActivity extends Activity {
         boolean mockOk = mockAllowed();
         boolean ready = locOk && mockOk;
         if (tvEnvPill != null) {
-            if (ready) {
+            boolean hasUpd = pendingUpdateInfo != null;
+            if (ready && !hasUpd) {
                 tvEnvPill.setText("设置");
                 tvEnvPill.setTextColor(C_TEXT);
                 tvEnvPill.setBackground(ripple(roundStroke(C_SURFACE, 99f, C_BORDER)));
             } else {
-                tvEnvPill.setText("● 设置");
+                tvEnvPill.setText(hasUpd && ready ? "● 设置 · 新版" : "● 设置");
                 tvEnvPill.setTextColor(C_MAIN_DEEP);
                 tvEnvPill.setBackground(ripple(roundStroke(C_MAIN_BG, 99f, C_MAIN_BORDER)));
             }
         }
+        refreshUpdateRowUi();
         if (tvSettingsEnvBadge != null) {
             if (ready) {
                 tvSettingsEnvBadge.setText("● 已就绪");
@@ -2202,6 +2209,21 @@ public class MainActivity extends Activity {
         });
     }
 
+    private void refreshUpdateRowUi() {
+        if (tvCheckUpdateBtn == null) return;
+        if (pendingUpdateInfo != null) {
+            tvCheckUpdateBtn.setText("发现新版本 v" + pendingUpdateInfo.versionName + " · 点击立即更新");
+            tvCheckUpdateBtn.setTextColor(C_MAIN_DEEP);
+            tvCheckUpdateBtn.setTypeface(Typeface.DEFAULT_BOLD);
+            tvCheckUpdateBtn.setBackground(ripple(roundStroke(C_MAIN_BG, 10f, C_MAIN_BORDER)));
+        } else {
+            tvCheckUpdateBtn.setText("检查自动更新 · 当前 v" + UpdateManager.getCurrentVersionName(this));
+            tvCheckUpdateBtn.setTextColor(C_TEXT);
+            tvCheckUpdateBtn.setTypeface(Typeface.DEFAULT);
+            tvCheckUpdateBtn.setBackground(ripple(round(C_INPUT, 10f)));
+        }
+    }
+
     private void checkForUpdate(final boolean silent) {
         UpdateManager.check(this, silent, new UpdateManager.CheckCallback() {
             @Override
@@ -2212,9 +2234,15 @@ public class MainActivity extends Activity {
                     return;
                 }
                 if (hasUpdate && info != null) {
+                    pendingUpdateInfo = info;
+                    refreshStatus();
                     showUpdateDialog(info);
-                } else if (!silent) {
-                    toast("当前已是最新版本 v" + UpdateManager.getCurrentVersionName(MainActivity.this));
+                } else {
+                    pendingUpdateInfo = null;
+                    refreshStatus();
+                    if (!silent) {
+                        toast("当前已是最新版本 v" + UpdateManager.getCurrentVersionName(MainActivity.this));
+                    }
                 }
             }
         });

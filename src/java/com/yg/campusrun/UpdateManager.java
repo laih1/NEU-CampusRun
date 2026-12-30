@@ -142,8 +142,12 @@ public final class UpdateManager {
     }
 
     private static UpdateInfo fetchLatestInfo() {
+        // 1. 优先直连 GitHub Releases API（零缓存实时生效，避免 CDN/Fastly 5分钟~数小时延迟）
+        UpdateInfo apiInfo = fetchFromGithubApi();
+        if (apiInfo != null) return apiInfo;
+
+        // 2. 国内无代理环境下若 GitHub API 超时，降级读取多源 version.json
         long ts = System.currentTimeMillis() / 60000L;
-        // 1. 优先实时无缓存源读取 version.json
         for (int i = 0; i < VERSION_JSON_URLS.length; i++) {
             String body = httpGet(VERSION_JSON_URLS[i] + "?t=" + ts, 4500);
             if (body != null && body.trim().startsWith("{")) {
@@ -165,35 +169,37 @@ public final class UpdateManager {
                 }
             }
         }
-        // 2. 兜底请求 GitHub Releases API
-        String apiBody = httpGet(GITHUB_API_LATEST, 5500);
-        if (apiBody != null && apiBody.trim().startsWith("{")) {
-            try {
-                JSONObject o = new JSONObject(apiBody);
-                String tag = o.optString("tag_name", "").trim();
-                String ver = tag.startsWith("v") || tag.startsWith("V") ? tag.substring(1) : tag;
-                String notes = o.optString("body", "优化体验并修复已知问题").trim();
-                String htmlUrl = o.optString("html_url", REPO_RELEASES).trim();
-                String apkUrl = "";
-                JSONArray assets = o.optJSONArray("assets");
-                if (assets != null) {
-                    for (int i = 0; i < assets.length(); i++) {
-                        JSONObject a = assets.optJSONObject(i);
-                        if (a == null) continue;
-                        String dl = a.optString("browser_download_url", "");
-                        if (dl.endsWith(".apk") && !dl.contains("-dev.apk")) {
-                            apkUrl = dl;
-                            break;
-                        }
+        return null;
+    }
+
+    private static UpdateInfo fetchFromGithubApi() {
+        String apiBody = httpGet(GITHUB_API_LATEST, 4500);
+        if (apiBody == null || !apiBody.trim().startsWith("{")) return null;
+        try {
+            JSONObject o = new JSONObject(apiBody);
+            String tag = o.optString("tag_name", "").trim();
+            String ver = tag.startsWith("v") || tag.startsWith("V") ? tag.substring(1) : tag;
+            String notes = o.optString("body", "优化体验并修复已知问题").trim();
+            String htmlUrl = o.optString("html_url", REPO_RELEASES).trim();
+            String apkUrl = "";
+            JSONArray assets = o.optJSONArray("assets");
+            if (assets != null) {
+                for (int i = 0; i < assets.length(); i++) {
+                    JSONObject a = assets.optJSONObject(i);
+                    if (a == null) continue;
+                    String dl = a.optString("browser_download_url", "");
+                    if (dl.endsWith(".apk") && !dl.contains("-dev.apk")) {
+                        apkUrl = dl;
+                        break;
                     }
                 }
-                if (ver.length() > 0) {
-                    String mirror = apkUrl.startsWith("https://github.com/")
-                            ? ("https://ghfast.top/" + apkUrl) : apkUrl;
-                    return new UpdateInfo(0, ver, notes, apkUrl, mirror, htmlUrl);
-                }
-            } catch (Throwable ignored) {
             }
+            if (ver.length() > 0) {
+                String mirror = apkUrl.startsWith("https://github.com/")
+                        ? ("https://ghfast.top/" + apkUrl) : apkUrl;
+                return new UpdateInfo(0, ver, notes, apkUrl, mirror, htmlUrl);
+            }
+        } catch (Throwable ignored) {
         }
         return null;
     }

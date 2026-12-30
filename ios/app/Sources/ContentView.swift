@@ -652,18 +652,32 @@ struct SettingsPageView: View {
                             .padding(.bottom, 2)
 
                         Button(action: {
-                            store.showToast("正在检查新版本…")
-                            store.checkForUpdate(silent: false)
+                            if let v = store.latestFoundVersion {
+                                store.availableUpdateVersion = v
+                            } else {
+                                store.showToast("正在检查新版本…")
+                                store.checkForUpdate(silent: false)
+                            }
                         }) {
                             HStack {
-                                Text("检查自动更新 · 当前 v\(RunStore.currentAppVersion)")
-                                    .font(.subheadline)
-                                    .foregroundColor(TrackClay.ink)
+                                if let v = store.latestFoundVersion {
+                                    Text("发现新版本 v\(v) · 点击前往更新")
+                                        .font(.subheadline.bold())
+                                        .foregroundColor(TrackClay.primaryDeep)
+                                } else {
+                                    Text("检查自动更新 · 当前 v\(RunStore.currentAppVersion)")
+                                        .font(.subheadline)
+                                        .foregroundColor(TrackClay.ink)
+                                }
                                 Spacer()
                             }
                             .padding(12)
-                            .background(TrackClay.input)
+                            .background(store.latestFoundVersion != nil ? TrackClay.primaryTint : TrackClay.input)
                             .cornerRadius(10)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 10)
+                                    .stroke(store.latestFoundVersion != nil ? TrackClay.primaryBorder : Color.clear, lineWidth: 1)
+                            )
                         }
 
                         Button(action: onOpenGuide) {
