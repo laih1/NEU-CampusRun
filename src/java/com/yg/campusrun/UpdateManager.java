@@ -35,9 +35,9 @@ public final class UpdateManager {
 
     public static final String REPO_RELEASES = "https://github.com/laih1/NEU-CampusRun/releases";
     private static final String[] VERSION_JSON_URLS = new String[]{
-            "https://cdn.jsdelivr.net/gh/laih1/NEU-CampusRun@main/version.json",
             "https://ghfast.top/https://raw.githubusercontent.com/laih1/NEU-CampusRun/main/version.json",
-            "https://raw.githubusercontent.com/laih1/NEU-CampusRun/main/version.json"
+            "https://raw.githubusercontent.com/laih1/NEU-CampusRun/main/version.json",
+            "https://cdn.jsdelivr.net/gh/laih1/NEU-CampusRun@main/version.json"
     };
     private static final String GITHUB_API_LATEST =
             "https://api.github.com/repos/laih1/NEU-CampusRun/releases/latest";
@@ -103,16 +103,11 @@ public final class UpdateManager {
 
     /**
      * 检查更新。
-     * @param silent true=启动自动静默检查（12小时节流且跳过已忽略版本）；false=用户手动点击检查
+     * @param silent true=启动自动静默检查（每次冷启动都检查，有新版本且未被忽略即弹窗，无更新或失败不打扰）；
+     *               false=用户手动点击检查（无论结果都给提示）
      */
     public static void check(final Context ctx, final boolean silent, final CheckCallback cb) {
         final SharedPreferences sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-        if (silent) {
-            long last = sp.getLong(K_LAST_CHECK_MS, 0L);
-            if (System.currentTimeMillis() - last < 12L * 3600L * 1000L) {
-                return;
-            }
-        }
         final int curCode = getCurrentVersionCode(ctx);
         final String curName = getCurrentVersionName(ctx);
         final String ignored = sp.getString(K_IGNORED_VER, "");
@@ -147,9 +142,10 @@ public final class UpdateManager {
     }
 
     private static UpdateInfo fetchLatestInfo() {
-        // 1. 优先通过国内可达镜像读取 version.json
+        long ts = System.currentTimeMillis() / 60000L;
+        // 1. 优先实时无缓存源读取 version.json
         for (int i = 0; i < VERSION_JSON_URLS.length; i++) {
-            String body = httpGet(VERSION_JSON_URLS[i], 4500);
+            String body = httpGet(VERSION_JSON_URLS[i] + "?t=" + ts, 4500);
             if (body != null && body.trim().startsWith("{")) {
                 try {
                     JSONObject o = new JSONObject(body);

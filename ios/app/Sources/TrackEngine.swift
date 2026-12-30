@@ -619,9 +619,11 @@ final class RunStore: ObservableObject {
     static let currentAppVersion = "2.1"
 
     func checkForUpdate(silent: Bool) {
+        let ts = Int(Date().timeIntervalSince1970 / 60)
         let urls = [
-            "https://cdn.jsdelivr.net/gh/laih1/NEU-CampusRun@main/version.json",
-            "https://ghfast.top/https://raw.githubusercontent.com/laih1/NEU-CampusRun/main/version.json"
+            "https://ghfast.top/https://raw.githubusercontent.com/laih1/NEU-CampusRun/main/version.json?t=\(ts)",
+            "https://raw.githubusercontent.com/laih1/NEU-CampusRun/main/version.json?t=\(ts)",
+            "https://cdn.jsdelivr.net/gh/laih1/NEU-CampusRun@main/version.json?t=\(ts)"
         ]
         func tryNext(_ idx: Int) {
             guard idx < urls.count, let u = URL(string: urls[idx]) else {
