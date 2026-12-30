@@ -10,10 +10,13 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -53,22 +56,28 @@ import java.util.Set;
  */
 public class MainActivity extends Activity {
 
-    private static final int C_BG = 0xFFFFFFFF;
+    // 暖灰极简 + 塑胶跑道陶红 Design System (Track Clay)
+    private static final int C_BG = 0xFFF6F5F1;
     private static final int C_SURFACE = 0xFFFFFFFF;
     private static final int C_DIALOG = 0xFFFFFFFF;
     private static final int C_DOCK = 0xFFFFFFFF;
-    private static final int C_DIV = 0xFFEDF0F3;
-    private static final int C_BORDER = 0xFFE6EAEF;
-    private static final int C_INPUT = 0xFFF5F7FA;
-    private static final int C_CHIP = 0xFFF2F5F8;
-    private static final int C_MAIN = 0xFFEDBA37;
-    private static final int C_MAIN_BG = 0xFFFFF5D6;
-    private static final int C_ERR_BG = 0xFFFFE5E5;
-    private static final int C_TEXT = 0xFF1F242D;
-    private static final int C_SUB = 0xFF7A8494;
-    private static final int C_WARN = 0xFF0EA5A4;
-    private static final int C_ERR = 0xFFFE4A49;
-    private static final int[] SPOT_CARD_COLORS = new int[]{0xFF4AD7D1, 0xFFEDBA37, 0xFFFE4A49};
+    private static final int C_DIV = 0xFFE8E4DC;
+    private static final int C_BORDER = 0xFFDDD8CE;
+    private static final int C_INPUT = 0xFFEFECE6;
+    private static final int C_CHIP = 0xFFEFECE6;
+    private static final int C_MAIN = 0xFFC84B31;
+    private static final int C_MAIN_BG = 0xFFFBF0EC;
+    private static final int C_MAIN_BORDER = 0xFFE6B3A6;
+    private static final int C_MAIN_DEEP = 0xFF9F3520;
+    private static final int C_GREEN = 0xFF2A6F4E;
+    private static final int C_GREEN_BG = 0xFFECF5F0;
+    private static final int C_WARN = 0xFF9A5B13;
+    private static final int C_WARN_BG = 0xFFFDF4E7;
+    private static final int C_ERR = 0xFFC93B3B;
+    private static final int C_ERR_BG = 0xFFFCEFEF;
+    private static final int C_ERR_BORDER = 0xFFE8A8A8;
+    private static final int C_TEXT = 0xFF18181B;
+    private static final int C_SUB = 0xFF66625B;
 
     private static final int MP = ViewGroup.LayoutParams.MATCH_PARENT;
     private static final int WC = ViewGroup.LayoutParams.WRAP_CONTENT;
@@ -107,6 +116,7 @@ public class MainActivity extends Activity {
     private static final String K_ASKED_START_SETUP = "asked_start_setup_v20b";
     private static final String K_WEB_TRIGGER = "web_trigger_start";
     private static final String K_WEB_LITE = "web_lite_mode";
+    private static final String K_REMEMBER_LOGIN = "remember_login";
     private static final String K_HAS_SAVED = "has_saved_playground";
     private static final String K_MAP_ZOOM = "map_zoom";
     private static final String K_MATCH_INFO = "last_match_info";
@@ -143,7 +153,7 @@ public class MainActivity extends Activity {
     private Button btnDist1, btnDist2, btnDist3, btnDist5, btnDistFree;
 
     // 应用设置折叠卡片
-    private TextView tvAppToggle, tvAutoJumpBtn, tvWebTriggerBtn, tvWebLiteBtn;
+    private TextView tvAppToggle, tvAutoJumpBtn, tvWebTriggerBtn, tvWebLiteBtn, tvRememberLoginBtn, tvClearLoginBtn, tvCheckUpdateBtn;
     private LinearLayout appBody;
     private boolean appExpanded = false;
 
@@ -161,6 +171,7 @@ public class MainActivity extends Activity {
     private boolean autoJumpWeb = true;
     private boolean webTriggerStart = true;
     private boolean webLiteMode = false;
+    private boolean rememberLogin = true;
     private final Set<String> excludedCams = new HashSet<String>();
     private boolean rfOff = false;
 
@@ -227,6 +238,13 @@ public class MainActivity extends Activity {
         } else if (!hasFineLocation()) {
             requestNeededPermissions();
         }
+        // 启动后静默检查新版本（12 小时内最多检查一次）
+        ui.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                if (!isFinishing()) checkForUpdate(true);
+            }
+        }, 1600L);
     }
 
     @Override
@@ -285,6 +303,13 @@ public class MainActivity extends Activity {
         GradientDrawable g = round(fill, radiusDp);
         g.setStroke(Math.max(1, dp(1f)), strokeColor);
         return g;
+    }
+
+    private Drawable ripple(Drawable content) {
+        if (Build.VERSION.SDK_INT >= 21) {
+            return new RippleDrawable(ColorStateList.valueOf(0x1A18181B), content, null);
+        }
+        return content;
     }
 
     private TextView text(String s, float sizeSp, int color, boolean bold) {
@@ -349,7 +374,7 @@ public class MainActivity extends Activity {
         b.setTextSize(12.5f);
         b.setTypeface(accent ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
         b.setTextColor(accent ? 0xFFFFFFFF : C_TEXT);
-        b.setBackground(accent ? round(C_MAIN, 12f) : round(C_CHIP, 10f));
+        b.setBackground(ripple(accent ? round(C_MAIN, 12f) : round(C_CHIP, 10f)));
         b.setGravity(Gravity.CENTER);
         b.setPadding(dp(8), dp(9), dp(8), dp(9));
         b.setMinHeight(0);
@@ -358,6 +383,14 @@ public class MainActivity extends Activity {
         b.setMinimumWidth(0);
         if (Build.VERSION.SDK_INT >= 21) b.setStateListAnimator(null);
         return b;
+    }
+
+    private void stylePresetChip(Button b, boolean selected) {
+        if (b == null) return;
+        b.setBackground(ripple(selected ? roundStroke(C_MAIN_BG, 10f, C_MAIN_BORDER) : round(C_CHIP, 10f)));
+        b.setTextColor(selected ? C_MAIN_DEEP : C_TEXT);
+        b.setTypeface(selected ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+        b.setSelected(selected);
     }
 
     private void addChips(LinearLayout row, View... views) {
@@ -685,21 +718,38 @@ public class MainActivity extends Activity {
         content.setPadding(dp(16), dp(10), dp(16), dp(16));
         sv.addView(content, new ScrollView.LayoutParams(MP, WC));
 
-        // 1. 跑道预览
+        // 顶部品牌栏（Apple 极简风标题 + 状态胶囊）
+        LinearLayout brandBar = hrow();
+        brandBar.setPadding(dp(4), dp(4), dp(4), dp(8));
+        LinearLayout titleCol = new LinearLayout(this);
+        titleCol.setOrientation(LinearLayout.VERTICAL);
+        titleCol.addView(text("CampusRun", 22f, C_TEXT, true));
+        TextView tvVerSub = text("v" + UpdateManager.getCurrentVersionName(this) + " · 精准卫星跑道 · 拟真轨迹", 11.5f, C_SUB, false);
+        tvVerSub.setPadding(0, dp(2), 0, 0);
+        titleCol.addView(tvVerSub);
+        brandBar.addView(titleCol, new LinearLayout.LayoutParams(0, WC, 1f));
+
+        tvEnvPill = text("● 就绪", 12f, C_GREEN, true);
+        tvEnvPill.setBackground(ripple(round(C_GREEN_BG, 99f)));
+        tvEnvPill.setPadding(dp(12), dp(6), dp(12), dp(6));
+        tvEnvPill.setContentDescription("环境状态与帮助菜单");
+        brandBar.addView(tvEnvPill);
+        content.addView(brandBar);
+
+        // 1. 跑道预览卡片
+        LinearLayout previewCard = card();
+        previewCard.setPadding(dp(12), dp(10), dp(12), dp(12));
         trackView = new TrackView(this);
-        content.addView(trackView, new LinearLayout.LayoutParams(MP, dp(144)));
+        previewCard.addView(trackView, new LinearLayout.LayoutParams(MP, dp(136)));
 
-        // 2. 数据摘要 + 环境状态胶囊
-        LinearLayout topStrip = hrow();
-        topStrip.setPadding(dp(2), dp(2), dp(2), dp(4));
-        tvSummary = text("2.00 km · 6'30\"/km · 约 13:00", 13f, C_SUB, false);
-        topStrip.addView(tvSummary, new LinearLayout.LayoutParams(0, WC, 1f));
-
-        tvEnvPill = text("● 就绪", 12f, C_MAIN, true);
-        tvEnvPill.setBackground(round(C_MAIN_BG, 99f));
-        tvEnvPill.setPadding(dp(10), dp(5), dp(10), dp(5));
-        topStrip.addView(tvEnvPill);
-        content.addView(topStrip);
+        tvSummary = text("2.00 km · 6'20\"/km · 约 12:40", 13.5f, C_TEXT, true);
+        tvSummary.setGravity(Gravity.CENTER);
+        tvSummary.setBackground(round(C_INPUT, 10f));
+        tvSummary.setPadding(dp(10), dp(7), dp(10), dp(7));
+        LinearLayout.LayoutParams sumLp = new LinearLayout.LayoutParams(MP, WC);
+        sumLp.topMargin = dp(6);
+        previewCard.addView(tvSummary, sumLp);
+        content.addView(previewCard);
 
         // 3. 操场位置卡片（仅保留列表选择 + 自动匹配）
         LinearLayout spotCard = card();
@@ -740,6 +790,7 @@ public class MainActivity extends Activity {
         spotCard.addView(spotBody);
         content.addView(spotCard);
 
+        spotHead.setContentDescription("展开或收起操场位置");
         spotHead.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -790,6 +841,7 @@ public class MainActivity extends Activity {
         rfCard.addView(rfBody);
         content.addView(rfCard);
 
+        rfHead.setContentDescription("展开或收起点位过滤");
         rfHead.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -861,6 +913,7 @@ public class MainActivity extends Activity {
         setCard.addView(setBody);
         content.addView(setCard);
 
+        setHead.setContentDescription("展开或收起跑步设置");
         setHead.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -885,6 +938,8 @@ public class MainActivity extends Activity {
 
         // 选项 1：开始乐跑自动跳转网页
         LinearLayout jumpRow = hrow();
+        jumpRow.setBackground(ripple(round(C_SURFACE, 10f)));
+        jumpRow.setPadding(dp(2), dp(4), dp(2), dp(4));
         LinearLayout jumpCol = new LinearLayout(this);
         jumpCol.setOrientation(LinearLayout.VERTICAL);
         jumpCol.addView(text("开始乐跑自动跳转网页", 13.5f, C_TEXT, false));
@@ -892,16 +947,26 @@ public class MainActivity extends Activity {
         jumpSub.setPadding(0, dp(2), 0, 0);
         jumpCol.addView(jumpSub);
         jumpRow.addView(jumpCol, new LinearLayout.LayoutParams(0, WC, 1f));
-        tvAutoJumpBtn = text("已开启", 12f, C_MAIN, true);
+        tvAutoJumpBtn = text("已开启", 12f, C_MAIN_DEEP, true);
         tvAutoJumpBtn.setBackground(round(C_MAIN_BG, 99f));
         tvAutoJumpBtn.setPadding(dp(12), dp(6), dp(12), dp(6));
         jumpRow.addView(tvAutoJumpBtn);
+        jumpRow.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                autoJumpWeb = !autoJumpWeb;
+                refreshAppSettingsUi();
+                saveImmediate();
+            }
+        });
         appBody.addView(jumpRow);
 
         appBody.addView(divider());
 
         // 选项 2：网页开始乐跑作为启动项
         LinearLayout trigRow = hrow();
+        trigRow.setBackground(ripple(round(C_SURFACE, 10f)));
+        trigRow.setPadding(dp(2), dp(4), dp(2), dp(4));
         LinearLayout trigCol = new LinearLayout(this);
         trigCol.setOrientation(LinearLayout.VERTICAL);
         trigCol.addView(text("网页开始乐跑作为起跑触发", 13.5f, C_TEXT, false));
@@ -909,16 +974,26 @@ public class MainActivity extends Activity {
         trigSub.setPadding(0, dp(2), 0, 0);
         trigCol.addView(trigSub);
         trigRow.addView(trigCol, new LinearLayout.LayoutParams(0, WC, 1f));
-        tvWebTriggerBtn = text("已开启", 12f, C_MAIN, true);
+        tvWebTriggerBtn = text("已开启", 12f, C_MAIN_DEEP, true);
         tvWebTriggerBtn.setBackground(round(C_MAIN_BG, 99f));
         tvWebTriggerBtn.setPadding(dp(12), dp(6), dp(12), dp(6));
         trigRow.addView(tvWebTriggerBtn);
+        trigRow.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                webTriggerStart = !webTriggerStart;
+                refreshAppSettingsUi();
+                saveImmediate();
+            }
+        });
         appBody.addView(trigRow);
 
         appBody.addView(divider());
 
         // 选项 3：网页流畅模式
         LinearLayout liteRow = hrow();
+        liteRow.setBackground(ripple(round(C_SURFACE, 10f)));
+        liteRow.setPadding(dp(2), dp(4), dp(2), dp(4));
         LinearLayout liteCol = new LinearLayout(this);
         liteCol.setOrientation(LinearLayout.VERTICAL);
         liteCol.addView(text("网页流畅模式", 13.5f, C_TEXT, false));
@@ -926,15 +1001,70 @@ public class MainActivity extends Activity {
         liteSub.setPadding(0, dp(2), 0, 0);
         liteCol.addView(liteSub);
         liteRow.addView(liteCol, new LinearLayout.LayoutParams(0, WC, 1f));
-        tvWebLiteBtn = text("已开启", 12f, C_MAIN, true);
+        tvWebLiteBtn = text("已开启", 12f, C_MAIN_DEEP, true);
         tvWebLiteBtn.setBackground(round(C_MAIN_BG, 99f));
         tvWebLiteBtn.setPadding(dp(12), dp(6), dp(12), dp(6));
         liteRow.addView(tvWebLiteBtn);
+        liteRow.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                webLiteMode = !webLiteMode;
+                refreshAppSettingsUi();
+                saveImmediate();
+            }
+        });
         appBody.addView(liteRow);
+
+        appBody.addView(divider());
+
+        // 选项 4：记住登录（本机加密自动填充）
+        LinearLayout loginRow = hrow();
+        loginRow.setBackground(ripple(round(C_SURFACE, 10f)));
+        loginRow.setPadding(dp(2), dp(4), dp(2), dp(4));
+        LinearLayout loginCol = new LinearLayout(this);
+        loginCol.setOrientation(LinearLayout.VERTICAL);
+        loginCol.addView(text("记住登录状态（本机加密）", 13.5f, C_TEXT, false));
+        TextView loginSub = text("登录一次后自动加密保存于本机密钥库，会话过期自动填充", 11.5f, C_SUB, false);
+        loginSub.setPadding(0, dp(2), 0, 0);
+        loginCol.addView(loginSub);
+        loginRow.addView(loginCol, new LinearLayout.LayoutParams(0, WC, 1f));
+        tvRememberLoginBtn = text("已开启", 12f, C_MAIN_DEEP, true);
+        tvRememberLoginBtn.setBackground(round(C_MAIN_BG, 99f));
+        tvRememberLoginBtn.setPadding(dp(12), dp(6), dp(12), dp(6));
+        loginRow.addView(tvRememberLoginBtn);
+        loginRow.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                rememberLogin = !rememberLogin;
+                if (!rememberLogin) CredentialVault.clear(MainActivity.this);
+                refreshAppSettingsUi();
+                saveImmediate();
+                toast(rememberLogin ? "已开启记住登录（仅本机密钥库加密保存）" : "已关闭记住登录并清除本机凭据");
+            }
+        });
+        appBody.addView(loginRow);
+
+        LinearLayout loginActRow = hrow();
+        loginActRow.setPadding(0, dp(10), 0, 0);
+        tvClearLoginBtn = text("清除已保存登录", 12f, C_SUB, true);
+        tvClearLoginBtn.setBackground(ripple(round(C_CHIP, 10f)));
+        tvClearLoginBtn.setGravity(Gravity.CENTER);
+        tvClearLoginBtn.setPadding(dp(10), dp(9), dp(10), dp(9));
+        LinearLayout.LayoutParams clLp = new LinearLayout.LayoutParams(0, WC, 1f);
+        clLp.rightMargin = dp(8);
+        loginActRow.addView(tvClearLoginBtn, clLp);
+
+        tvCheckUpdateBtn = text("检查自动更新", 12f, C_TEXT, true);
+        tvCheckUpdateBtn.setBackground(ripple(roundStroke(C_SURFACE, 10f, C_BORDER)));
+        tvCheckUpdateBtn.setGravity(Gravity.CENTER);
+        tvCheckUpdateBtn.setPadding(dp(10), dp(9), dp(10), dp(9));
+        loginActRow.addView(tvCheckUpdateBtn, new LinearLayout.LayoutParams(0, WC, 1f));
+        appBody.addView(loginActRow);
 
         appCard.addView(appBody);
         content.addView(appCard);
 
+        appHead.setContentDescription("展开或收起应用设置");
         appHead.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -946,37 +1076,39 @@ public class MainActivity extends Activity {
 
         outer.addView(sv, new LinearLayout.LayoutParams(MP, 0, 1f));
 
-        // ---- 底部固定两栏 ----
+        // ---- 底部单行精简操作栏 ----
         View dockLine = new View(this);
         dockLine.setBackgroundColor(C_DIV);
         outer.addView(dockLine, new LinearLayout.LayoutParams(MP, dp(1)));
 
         LinearLayout dock = new LinearLayout(this);
-        dock.setOrientation(LinearLayout.VERTICAL);
+        dock.setOrientation(LinearLayout.HORIZONTAL);
+        dock.setGravity(Gravity.CENTER_VERTICAL);
         dock.setBackgroundColor(C_DOCK);
         dock.setPadding(dp(16), dp(10), dp(16), dp(14));
 
         btnStart = new Button(this);
         btnStart.setText("开始乐跑");
         btnStart.setAllCaps(false);
-        btnStart.setTextSize(16.5f);
+        btnStart.setTextSize(15.5f);
         btnStart.setTypeface(Typeface.DEFAULT_BOLD);
         btnStart.setTextColor(0xFFFFFFFF);
-        btnStart.setBackground(round(C_MAIN, 14f));
+        btnStart.setBackground(ripple(round(C_MAIN, 99f)));
         if (Build.VERSION.SDK_INT >= 21) btnStart.setStateListAnimator(null);
-        dock.addView(btnStart, new LinearLayout.LayoutParams(MP, dp(50)));
+        LinearLayout.LayoutParams startLp = new LinearLayout.LayoutParams(0, dp(48), 1.9f);
+        startLp.rightMargin = dp(10);
+        dock.addView(btnStart, startLp);
 
         btnOpenWeb = new Button(this);
-        btnOpenWeb.setText("打开东大乐跑网页");
+        btnOpenWeb.setText("乐跑网页");
         btnOpenWeb.setAllCaps(false);
         btnOpenWeb.setTextSize(14f);
         btnOpenWeb.setTypeface(Typeface.DEFAULT_BOLD);
-        btnOpenWeb.setTextColor(0xFFFFFFFF);
-        btnOpenWeb.setBackground(round(0xFF4AD7D1, 13f));
+        btnOpenWeb.setTextColor(C_TEXT);
+        btnOpenWeb.setBackground(ripple(roundStroke(C_INPUT, 99f, C_BORDER)));
+        btnOpenWeb.setContentDescription("打开东大乐跑网页");
         if (Build.VERSION.SDK_INT >= 21) btnOpenWeb.setStateListAnimator(null);
-        LinearLayout.LayoutParams webLp = new LinearLayout.LayoutParams(MP, dp(44));
-        webLp.topMargin = dp(8);
-        dock.addView(btnOpenWeb, webLp);
+        dock.addView(btnOpenWeb, new LinearLayout.LayoutParams(0, dp(48), 1f));
 
         outer.addView(dock, new LinearLayout.LayoutParams(MP, WC));
         setContentView(outer);
@@ -1101,6 +1233,34 @@ public class MainActivity extends Activity {
             }
         });
 
+        tvRememberLoginBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                rememberLogin = !rememberLogin;
+                if (!rememberLogin) CredentialVault.clear(MainActivity.this);
+                refreshAppSettingsUi();
+                saveImmediate();
+                toast(rememberLogin ? "已开启记住登录（仅本机密钥库加密保存）" : "已关闭记住登录并清除本机凭据");
+            }
+        });
+
+        tvClearLoginBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                CredentialVault.clear(MainActivity.this);
+                refreshAppSettingsUi();
+                toast("已清除本机保存的登录信息");
+            }
+        });
+
+        tvCheckUpdateBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                toast("正在检查新版本…");
+                checkForUpdate(false);
+            }
+        });
+
         btnStart.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -1117,7 +1277,7 @@ public class MainActivity extends Activity {
                 } else {
                     showStyledDialog(
                             "未启动模拟",
-                            "当前尚未启动模拟跑动，是否确定直接打开东大乐跑网址？",
+                            "当前尚未启动模拟跑动，是否确定直接打开东大乐跑网页？",
                             "确定打开",
                             "取消",
                             true,
@@ -1157,18 +1317,33 @@ public class MainActivity extends Activity {
     private void refreshAppSettingsUi() {
         if (tvAutoJumpBtn != null) {
             tvAutoJumpBtn.setText(autoJumpWeb ? "已开启" : "已关闭");
-            tvAutoJumpBtn.setTextColor(autoJumpWeb ? C_MAIN : C_SUB);
+            tvAutoJumpBtn.setTextColor(autoJumpWeb ? C_MAIN_DEEP : C_SUB);
             tvAutoJumpBtn.setBackground(round(autoJumpWeb ? C_MAIN_BG : C_CHIP, 99f));
+            tvAutoJumpBtn.setContentDescription("开始乐跑自动跳转网页：" + (autoJumpWeb ? "已开启" : "已关闭"));
         }
         if (tvWebTriggerBtn != null) {
             tvWebTriggerBtn.setText(webTriggerStart ? "已开启" : "已关闭");
-            tvWebTriggerBtn.setTextColor(webTriggerStart ? C_MAIN : C_SUB);
+            tvWebTriggerBtn.setTextColor(webTriggerStart ? C_MAIN_DEEP : C_SUB);
             tvWebTriggerBtn.setBackground(round(webTriggerStart ? C_MAIN_BG : C_CHIP, 99f));
+            tvWebTriggerBtn.setContentDescription("网页开始乐跑作为起跑触发：" + (webTriggerStart ? "已开启" : "已关闭"));
         }
         if (tvWebLiteBtn != null) {
             tvWebLiteBtn.setText(webLiteMode ? "已开启" : "已关闭");
-            tvWebLiteBtn.setTextColor(webLiteMode ? C_MAIN : C_SUB);
+            tvWebLiteBtn.setTextColor(webLiteMode ? C_MAIN_DEEP : C_SUB);
             tvWebLiteBtn.setBackground(round(webLiteMode ? C_MAIN_BG : C_CHIP, 99f));
+            tvWebLiteBtn.setContentDescription("网页流畅模式：" + (webLiteMode ? "已开启" : "已关闭"));
+        }
+        if (tvRememberLoginBtn != null) {
+            tvRememberLoginBtn.setText(rememberLogin ? "已开启" : "已关闭");
+            tvRememberLoginBtn.setTextColor(rememberLogin ? C_MAIN_DEEP : C_SUB);
+            tvRememberLoginBtn.setBackground(round(rememberLogin ? C_MAIN_BG : C_CHIP, 99f));
+            tvRememberLoginBtn.setContentDescription("记住登录状态：" + (rememberLogin ? "已开启" : "已关闭"));
+        }
+        if (tvClearLoginBtn != null) {
+            boolean saved = CredentialVault.hasSaved(this);
+            tvClearLoginBtn.setText(saved ? "清除已记住登录" : "暂无已记住登录");
+            tvClearLoginBtn.setTextColor(saved ? C_ERR : C_SUB);
+            tvClearLoginBtn.setBackground(ripple(round(saved ? C_ERR_BG : C_CHIP, 10f)));
         }
     }
 
@@ -1218,31 +1393,26 @@ public class MainActivity extends Activity {
                 name = "默认操场 " + Math.round(perim) + "m";
             }
 
-            int cardColor = SPOT_CARD_COLORS[i % SPOT_CARD_COLORS.length];
             LinearLayout row = hrow();
-            row.setBackground(isActive
-                    ? roundStroke(cardColor, 16f, 0xFF1F242D)
-                    : round(cardColor, 16f));
+            row.setBackground(ripple(isActive
+                    ? roundStroke(C_MAIN_BG, 16f, C_MAIN_BORDER)
+                    : round(C_INPUT, 16f)));
             row.setPadding(dp(14), dp(13), dp(14), dp(13));
             LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(MP, WC);
             if (i > 0) rLp.topMargin = dp(9);
 
             LinearLayout infoCol = new LinearLayout(this);
             infoCol.setOrientation(LinearLayout.VERTICAL);
-            infoCol.addView(text(name, 15f, 0xFFFFFFFF, true));
-            TextView sub = text(String.format(Locale.US, "周长 %dm · 方向 %.0f°", Math.round(perim), hd),
-                    11.5f, 0xE6FFFFFF, false);
+            infoCol.addView(text(name, 15.5f, isActive ? C_MAIN_DEEP : C_TEXT, true));
+            TextView sub = text(String.format(Locale.US, "周长 %dm · 朝向 %.1f° · 卫星精校", Math.round(perim), hd),
+                    11.5f, C_SUB, false);
             sub.setPadding(0, dp(3), 0, 0);
             infoCol.addView(sub);
             row.addView(infoCol, new LinearLayout.LayoutParams(0, WC, 1f));
 
-            TextView dot = text(isActive ? "✓" : "○", 13f, isActive ? cardColor : 0xCCFFFFFF, true);
-            if (isActive) {
-                dot.setBackground(round(0xFFFFFFFF, 99f));
-                dot.setPadding(dp(8), dp(4), dp(8), dp(4));
-            } else {
-                dot.setPadding(dp(6), dp(4), dp(6), dp(4));
-            }
+            TextView dot = text(isActive ? "已选 ✓" : "选择", 12f, isActive ? 0xFFFFFFFF : C_SUB, true);
+            dot.setBackground(round(isActive ? C_MAIN : C_SURFACE, 99f));
+            dot.setPadding(dp(11), dp(5), dp(11), dp(5));
             row.addView(dot);
 
             if (BuildFlags.DEV_MODE) {
@@ -1444,9 +1614,9 @@ public class MainActivity extends Activity {
         b.setTextSize(13f);
         b.setTypeface(excluded ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
         b.setTextColor(rfOff ? C_SUB : (excluded ? C_ERR : C_TEXT));
-        b.setBackground(excluded
-                ? roundStroke(C_ERR_BG, 10f, 0xFFFE4A49)
-                : round(C_CHIP, 10f));
+        b.setBackground(ripple(excluded
+                ? roundStroke(C_ERR_BG, 10f, C_ERR_BORDER)
+                : round(C_CHIP, 10f)));
         b.setPadding(dp(8), dp(10), dp(8), dp(10));
         b.setMinHeight(0);
         b.setMinimumHeight(0);
@@ -1592,6 +1762,7 @@ public class MainActivity extends Activity {
         autoJumpWeb = sp.getBoolean(K_AUTO_JUMP, true);
         webTriggerStart = sp.getBoolean(K_WEB_TRIGGER, true);
         webLiteMode = sp.getBoolean(K_WEB_LITE, false);
+        rememberLogin = sp.getBoolean(K_REMEMBER_LOGIN, true);
         hasSavedPlayground = sp.getBoolean(K_HAS_SAVED, false);
         seedBuiltinPlaygroundsIfNeeded();
         savedMapZoom = sp.getFloat(K_MAP_ZOOM, 17.6f);
@@ -1612,33 +1783,51 @@ public class MainActivity extends Activity {
 
     private void seedBuiltinPlaygroundsIfNeeded() {
         JSONArray existing = readPlaygrounds();
-        if (BuildFlags.DEV_MODE && sp.getBoolean("seeded_neu_v21", false)) return;
-        if (existing.length() > 0 && (BuildFlags.DEV_MODE || sp.getBoolean("seeded_neu_v21", false))) {
-            sp.edit().putBoolean("seeded_neu_v21", true).apply();
-            return;
-        }
+        if (sp.getBoolean("seeded_neu_v22_sat", false) && existing.length() > 0) return;
         try {
+            // 全新卫星图 z=18 精校东大三大操场坐标（中道中心线）
             JSONArray arr = new JSONArray();
-            arr.put(makeSpotJson(1001L, "浑南田径场", 41.651436, 123.413828, 3.00, 84.39, 36.80));
-            arr.put(makeSpotJson(1002L, "五五", 41.762865, 123.408033, 3.00, 88.70, 43.56));
-            arr.put(makeSpotJson(1003L, "五四", 41.765308, 123.417269, 3.00, 88.70, 43.56));
+            arr.put(makeSpotJson(1001L, "浑南田径场", 41.651258, 123.413925, 0.20, 85.00, 41.00));
+            arr.put(makeSpotJson(1002L, "五五", 41.762906, 123.407957, 3.57, 86.00, 40.50));
+            arr.put(makeSpotJson(1003L, "五四", 41.765288, 123.417234, 3.72, 87.50, 40.80));
+            // 保留用户自定义的额外操场
+            for (int i = 0; i < existing.length(); i++) {
+                JSONObject o = existing.optJSONObject(i);
+                if (o == null) continue;
+                long id = o.optLong("id", 0L);
+                if (id != 1001L && id != 1002L && id != 1003L) {
+                    arr.put(o);
+                }
+            }
             writePlaygrounds(arr);
-            curLat = 41.651436;
-            curLng = 123.413828;
-            curHeading = 3.00;
-            curStraight = 84.39;
-            curRadius = 36.80;
-            activeSpotId = 1001L;
+
+            // 若当前选中内置操场则同步更新其坐标
+            long targetId = activeSpotId;
+            if (targetId != 1001L && targetId != 1002L && targetId != 1003L) targetId = 1001L;
+            JSONObject cur = arr.optJSONObject(0);
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.optJSONObject(i);
+                if (o != null && o.optLong("id", 0L) == targetId) {
+                    cur = o;
+                    break;
+                }
+            }
+            curLat = cur.optDouble("lat", 41.651258);
+            curLng = cur.optDouble("lng", 123.413925);
+            curHeading = cur.optDouble("heading", 0.20);
+            curStraight = cur.optDouble("straight", 85.00);
+            curRadius = cur.optDouble("radius", 41.00);
+            activeSpotId = cur.optLong("id", 1001L);
             hasSavedPlayground = true;
             sp.edit()
-                    .putBoolean("seeded_neu_v21", true)
+                    .putBoolean("seeded_neu_v22_sat", true)
                     .putBoolean(K_HAS_SAVED, true)
                     .putLong(K_ACTIVE_SPOT_ID, activeSpotId)
-                    .putString(K_LAT, "41.651436")
-                    .putString(K_LNG, "123.413828")
-                    .putString(K_HEADING, "3")
-                    .putString(K_STRAIGHT, "84.39")
-                    .putString(K_RADIUS, "36.80")
+                    .putString(K_LAT, String.format(Locale.US, "%.6f", curLat))
+                    .putString(K_LNG, String.format(Locale.US, "%.6f", curLng))
+                    .putString(K_HEADING, String.format(Locale.US, "%.2f", curHeading))
+                    .putString(K_STRAIGHT, String.format(Locale.US, "%.2f", curStraight))
+                    .putString(K_RADIUS, String.format(Locale.US, "%.2f", curRadius))
                     .apply();
         } catch (Throwable ignored) {
         }
@@ -1665,7 +1854,7 @@ public class MainActivity extends Activity {
                 .putString(K_LNG, String.format(Locale.US, "%.6f", curLng))
                 .putString(K_STRAIGHT, String.format(Locale.US, "%.2f", curStraight))
                 .putString(K_RADIUS, String.format(Locale.US, "%.2f", curRadius))
-                .putString(K_HEADING, String.format(Locale.US, "%.0f", curHeading))
+                .putString(K_HEADING, String.format(Locale.US, "%.2f", curHeading))
                 .putLong(K_ACTIVE_SPOT_ID, activeSpotId)
                 .putString(K_SPEED_MS, String.format(Locale.US, "%.4f", curSpeedMs))
                 .putString(K_PACE_MIN, etPaceMin.getText().toString().trim())
@@ -1674,6 +1863,7 @@ public class MainActivity extends Activity {
                 .putBoolean(K_AUTO_JUMP, autoJumpWeb)
                 .putBoolean(K_WEB_TRIGGER, webTriggerStart)
                 .putBoolean(K_WEB_LITE, webLiteMode)
+                .putBoolean(K_REMEMBER_LOGIN, rememberLogin)
                 .putBoolean(K_HAS_SAVED, hasSavedPlayground)
                 .putFloat(K_MAP_ZOOM, (float) savedMapZoom)
                 .putString(K_MATCH_INFO, lastMatchInfo)
@@ -1681,41 +1871,20 @@ public class MainActivity extends Activity {
     }
 
     // ================================================================
-    // 首次打开：先提示风险，再提示新版使用教程
+    // 首次打开：合并为一页清晰的风险与使用说明（无多道弹窗连环阻塞）
     // ================================================================
 
     private void showRiskThenGuideDialogs() {
-        String detectRiskMsg = "1. 没有任何模拟定位或网页注入方案能够保证绝对不被检测。\n\n"
-                + "2. 目标网页代码部署在学校服务器上，随时可能热更新前端或服务端风控策略，例如检测定位与接口重写、异常配速、短时间跨校区、后续接入传感器校验等。\n\n"
-                + "3. 即使触发风控或环境检测，也可能以静默上报方式记录而不会在页面上弹窗报错。\n\n"
-                + "4. 请勿将本工具视为绝对安全的方案，务必遵守学校规章制度，一切使用后果由本人自行承担。";
+        String combinedMsg = "【风控与安全】\n"
+                + "• 任何模拟定位或网页注入都无法保证绝对不被检测，风控策略可能随时热更新或静默上报，请合理合规使用并自行评估风险。\n"
+                + "• 本应用不读取或上传校园网账号密码，登录态仅保存在本机应用私有目录。\n\n"
+                + "【快速上手】\n"
+                + "1. 点右上角状态胶囊完成定位/通知授权、开启开发者选项「模拟位置信息应用」与电池白名单。\n"
+                + "2. 选择操场、配速与距离（点位过滤每区至少保留 2 个摄像头）。\n"
+                + "3. 点底部「开始乐跑」后进入乐跑地图页，点网页绿色开始按钮才正式起跑。\n\n"
+                + "开源仓库：https://github.com/laih1/NEU-CampusRun";
 
-        showCountdownDialog("检测与风控重要提示", detectRiskMsg, "我已知晓风险，继续", 3, new Runnable() {
-            @Override
-            public void run() {
-                String riskMsg = "1. 本应用仅限学习研究与测试用途，请遵守学校相关规章制度，合理合规使用，因违规使用造成的一切后果由本人自行承担。\n\n"
-                        + "2. 隐私说明：本应用不会读取、记录或上传你的校园网账号与密码，网页登录态仅由系统浏览器保存在本机应用私有目录并已禁用系统备份。\n\n"
-                        + "3. 点位过滤说明：每个跑区请至少保留 2 个可用摄像头点位，否则系统会判定不在跑区内。\n\n"
-                        + "4. 开源仓库与最新版获取：https://github.com/laih1/NEU-CampusRun";
-
-                showStyledDialog("安全与隐私说明", riskMsg, "我已知晓，查看教程", null, false, new Runnable() {
-                    @Override
-                    public void run() {
-                        showNewVersionGuideDialog();
-                    }
-                });
-            }
-        });
-    }
-
-    private void showNewVersionGuideDialog() {
-        String guideMsg = "1. 点右上角状态胶囊，授予定位与通知权限，在开发者选项中把本应用设为模拟位置信息应用，并开启电池优化白名单以保证后台运行。\n\n"
-                + "2. 在操场位置中直接点选内置的浑南田径场、五五或五四操场，每次开跑会自动随机起跑点与 1 到 4 道次。\n\n"
-                + "3. 在首页点位过滤按浑南、五四、五五勾选要排除的摄像头，在跑步设置调好配速与跑步距离，所有修改自动保存。\n\n"
-                + "4. 点底部开始乐跑会自动进入东大乐跑网页并在操场原地待命，点击网页内绿色开始乐跑按钮才正式逆时针开跑，后台跑完后会自动发通知提醒。\n\n"
-                + "5. 首次使用提示：打开网址完成登录后，请先点左上角返回首页再重新进入。";
-
-        showStyledDialog("新版使用教程", guideMsg, "开始使用", null, false, new Runnable() {
+        showStyledDialog("使用前须知与快速上手", combinedMsg, "我已知晓，开始使用", null, false, new Runnable() {
             @Override
             public void run() {
                 sp.edit().putBoolean(K_GUIDE_SHOWN, true).apply();
@@ -1732,26 +1901,67 @@ public class MainActivity extends Activity {
         if (!uiReady) return;
         previewTrack = new TrackPath(curLat, curLng, curHeading, curStraight, curRadius);
         if (trackView != null) trackView.setTrack(previewTrack);
+        refreshPresetHighlights();
         updateEtaAndSummary();
     }
 
+    private void refreshPresetHighlights() {
+        double secPerKm = curSpeedMs > 0.1 ? (1000.0 / curSpeedMs) : -1;
+        stylePresetChip(btnSp1, Math.abs(secPerKm - 450.0) <= 1.5);
+        stylePresetChip(btnSp2, Math.abs(secPerKm - 380.0) <= 1.5);
+        stylePresetChip(btnSp3, Math.abs(secPerKm - 315.0) <= 1.5);
+
+        double distKm = readD(etDistance, -1.0);
+        stylePresetChip(btnDist1, Math.abs(distKm - 1.0) < 0.01);
+        stylePresetChip(btnDist2, Math.abs(distKm - 2.0) < 0.01);
+        stylePresetChip(btnDist3, Math.abs(distKm - 3.0) < 0.01);
+        stylePresetChip(btnDist5, Math.abs(distKm - 5.0) < 0.01);
+        stylePresetChip(btnDistFree, distKm >= 0.0 && distKm <= 0.01);
+    }
+
     private void updateEtaAndSummary() {
-        double distKm = Math.max(0.0, readD(etDistance, 0.0));
-        String paceStr = curSpeedMs > 0.2 ? (MockRunService.pace(curSpeedMs) + "/km") : "--";
+        double distKm = readD(etDistance, 0.0);
+        int secPart = (int) Math.round(readD(etPaceSec, 0));
+        boolean secInvalid = secPart < 0 || secPart >= 60;
+        boolean paceInvalid = !secInvalid && (curSpeedMs < 0.55 || curSpeedMs > 8.5);
+        boolean distInvalid = distKm < 0.0 || distKm > 100.0;
+
+        if (etPaceSec != null) {
+            etPaceSec.setBackground(roundStroke(secInvalid ? C_ERR_BG : C_INPUT, 10f, secInvalid ? C_ERR : C_DIV));
+        }
+        if (etPaceMin != null) {
+            etPaceMin.setBackground(roundStroke(paceInvalid ? C_ERR_BG : C_INPUT, 10f, paceInvalid ? C_ERR : C_DIV));
+        }
+        if (etDistance != null) {
+            etDistance.setBackground(roundStroke(distInvalid ? C_ERR_BG : C_INPUT, 10f, distInvalid ? C_ERR : C_DIV));
+        }
+
+        String paceStr = (!secInvalid && curSpeedMs > 0.2) ? (MockRunService.pace(curSpeedMs) + "/km") : "--";
 
         if (tvEta != null) {
-            if (distKm > 0.01 && curSpeedMs > 0.2) {
+            if (secInvalid) {
+                tvEta.setText("配速的秒数请填写 0 到 59");
+                tvEta.setTextColor(C_ERR);
+                tvEta.setBackground(round(C_ERR_BG, 10f));
+            } else if (paceInvalid) {
+                tvEta.setText("配速建议设置在 2'00\" 到 20'00\" 之间");
+                tvEta.setTextColor(C_ERR);
+                tvEta.setBackground(round(C_ERR_BG, 10f));
+            } else if (distInvalid) {
+                tvEta.setText("跑步距离建议填写 0 到 100 km");
+                tvEta.setTextColor(C_ERR);
+                tvEta.setBackground(round(C_ERR_BG, 10f));
+            } else if (distKm > 0.01 && curSpeedMs > 0.2) {
                 long durMs = (long) (distKm * 1000.0 / curSpeedMs * 1000.0);
                 String endClock = new SimpleDateFormat("HH:mm", Locale.US)
                         .format(new Date(System.currentTimeMillis() + durMs));
                 tvEta.setText("预估用时 " + hms(durMs) + " · 预计 " + endClock + " 完成");
-                tvEta.setTextColor(C_MAIN);
-            } else if (curSpeedMs <= 0.2) {
-                tvEta.setText("请输入有效配速");
-                tvEta.setTextColor(C_WARN);
+                tvEta.setTextColor(C_MAIN_DEEP);
+                tvEta.setBackground(round(C_MAIN_BG, 10f));
             } else {
                 tvEta.setText("不限距离 · 需手动停止");
                 tvEta.setTextColor(C_SUB);
+                tvEta.setBackground(round(C_INPUT, 10f));
             }
         }
 
@@ -1760,16 +1970,18 @@ public class MainActivity extends Activity {
                 if (MockRunService.sStandby) {
                     tvSummary.setText("已定位到操场起点 · 等网页点击开始乐跑");
                     tvSummary.setTextColor(C_WARN);
+                    tvSummary.setBackground(round(C_WARN_BG, 10f));
                 } else {
                     String dStr = MockRunService.sTargetDist > 0.5
                             ? (MockRunService.fmtKm(MockRunService.sDistance) + "/" + MockRunService.fmtKm(MockRunService.sTargetDist) + " km")
                             : (MockRunService.fmtKm(MockRunService.sDistance) + " km");
                     tvSummary.setText(dStr + " · " + MockRunService.pace(MockRunService.sSpeed)
                             + "/km · " + hms(MockRunService.sElapsedMs));
-                    tvSummary.setTextColor(C_MAIN);
+                    tvSummary.setTextColor(C_MAIN_DEEP);
+                    tvSummary.setBackground(round(C_MAIN_BG, 10f));
                 }
             } else {
-                if (distKm > 0.01 && curSpeedMs > 0.2) {
+                if (!distInvalid && distKm > 0.01 && !secInvalid && !paceInvalid && curSpeedMs > 0.2) {
                     long durMs = (long) (distKm * 1000.0 / curSpeedMs * 1000.0);
                     tvSummary.setText(String.format(Locale.US, "%.2f km · %s · 约 %s",
                             distKm, paceStr, hms(durMs)));
@@ -1777,6 +1989,10 @@ public class MainActivity extends Activity {
                     tvSummary.setText("不限距离 · " + paceStr);
                 }
                 tvSummary.setTextColor(C_SUB);
+                tvSummary.setBackground(round(C_INPUT, 10f));
+            }
+            if (trackView != null) {
+                trackView.setContentDescription("跑道预览：" + tvSummary.getText());
             }
         }
     }
@@ -1840,12 +2056,12 @@ public class MainActivity extends Activity {
         boolean mockOk = mockAllowed();
         if (locOk && mockOk) {
             tvEnvPill.setText("● 就绪");
-            tvEnvPill.setTextColor(0xFFB47B00);
-            tvEnvPill.setBackground(round(C_MAIN_BG, 99f));
+            tvEnvPill.setTextColor(C_GREEN);
+            tvEnvPill.setBackground(round(C_GREEN_BG, 99f));
         } else {
             tvEnvPill.setText("● 需设置");
-            tvEnvPill.setTextColor(0xFF0E7490);
-            tvEnvPill.setBackground(round(0xFFE6FAF9, 99f));
+            tvEnvPill.setTextColor(C_MAIN);
+            tvEnvPill.setBackground(round(C_MAIN_BG, 99f));
         }
         updateEtaAndSummary();
     }
@@ -1853,12 +2069,14 @@ public class MainActivity extends Activity {
     private void showEnvDialog() {
         String loc = hasFineLocation() ? "定位权限 · 已授予 ✓" : "定位权限 · 未授予，点此授权";
         String mock = mockAllowed() ? "模拟位置应用 · 已授权 ✓" : "模拟位置应用 · 未授权，去开发者选项";
+        String ver = UpdateManager.getCurrentVersionName(this);
         String[] items = new String[]{
                 loc,
                 mock,
                 "电池优化白名单 · 后台运行必开",
+                "检查更新 · 当前 v" + ver,
                 "查看使用教程与安全提示",
-                "开源仓库与更新 · GitHub"
+                "开源仓库 · GitHub Releases"
         };
         showStyledListDialog("环境与帮助", items, new OnListClick() {
             @Override
@@ -1866,23 +2084,163 @@ public class MainActivity extends Activity {
                 if (which == 0) requestNeededPermissions();
                 else if (which == 1) openDevSettings();
                 else if (which == 2) openBatterySettings();
-                else if (which == 3) showRiskThenGuideDialogs();
-                else if (which == 4) {
-                    try {
-                        startActivity(new Intent(Intent.ACTION_VIEW,
-                                Uri.parse("https://github.com/laih1/NEU-CampusRun/releases")));
-                    } catch (Throwable ignored) {
-                    }
+                else if (which == 3) {
+                    toast("正在检查新版本…");
+                    checkForUpdate(false);
+                } else if (which == 4) showRiskThenGuideDialogs();
+                else if (which == 5) {
+                    UpdateManager.openInBrowser(MainActivity.this, UpdateManager.REPO_RELEASES);
                 }
             }
         });
     }
 
+    private void checkForUpdate(final boolean silent) {
+        UpdateManager.check(this, silent, new UpdateManager.CheckCallback() {
+            @Override
+            public void onResult(boolean hasUpdate, UpdateManager.UpdateInfo info, String errorMsg) {
+                if (isFinishing()) return;
+                if (errorMsg != null) {
+                    if (!silent) toast(errorMsg);
+                    return;
+                }
+                if (hasUpdate && info != null) {
+                    showUpdateDialog(info);
+                } else if (!silent) {
+                    toast("当前已是最新版本 v" + UpdateManager.getCurrentVersionName(MainActivity.this));
+                }
+            }
+        });
+    }
+
+    private void showUpdateDialog(final UpdateManager.UpdateInfo info) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackground(roundStroke(C_DIALOG, 22f, C_BORDER));
+        box.setPadding(dp(20), dp(20), dp(20), dp(16));
+
+        LinearLayout head = hrow();
+        head.addView(text("发现新版本 v" + info.versionName, 18f, C_TEXT, true), new LinearLayout.LayoutParams(0, WC, 1f));
+        TextView badge = text("NEW", 11f, C_MAIN, true);
+        badge.setBackground(round(C_MAIN_BG, 99f));
+        badge.setPadding(dp(9), dp(3), dp(9), dp(3));
+        head.addView(badge);
+        box.addView(head);
+
+        TextView curInfo = text("当前版本 v" + UpdateManager.getCurrentVersionName(this), 12f, C_SUB, false);
+        curInfo.setPadding(0, dp(4), 0, dp(10));
+        box.addView(curInfo);
+
+        ScrollView sv = new ScrollView(this);
+        TextView tvNotes = text(info.releaseNotes, 13.5f, 0xFF3A3A3C, false);
+        tvNotes.setLineSpacing(dp(3), 1f);
+        sv.addView(tvNotes);
+        LinearLayout.LayoutParams svLp = new LinearLayout.LayoutParams(MP, WC);
+        svLp.bottomMargin = dp(14);
+        box.addView(sv, svLp);
+
+        final TextView tvProg = text("", 12f, C_MAIN_DEEP, true);
+        tvProg.setVisibility(View.GONE);
+        tvProg.setPadding(0, 0, 0, dp(10));
+        box.addView(tvProg);
+
+        final AlertDialog dlg = new AlertDialog.Builder(this).setView(box).setCancelable(true).create();
+
+        // 方式 1：应用内直接下载并拉起安装
+        final Button bInApp = chipBtn("应用内下载并安装（推荐）", true);
+        bInApp.setBackground(round(C_MAIN, 99f));
+        bInApp.setTextSize(14f);
+        bInApp.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                bInApp.setEnabled(false);
+                bInApp.setText("正在下载安装包…");
+                tvProg.setVisibility(View.VISIBLE);
+                tvProg.setText("正在连接国内加速镜像…");
+                UpdateManager.downloadApkInApp(MainActivity.this, info, new UpdateManager.DownloadCallback() {
+                    @Override
+                    public void onProgress(int percent, long downloadedBytes, long totalBytes) {
+                        if (!dlg.isShowing()) return;
+                        String mb = String.format(Locale.US, "%.1f MB", downloadedBytes / (1024.0 * 1024.0));
+                        tvProg.setText(percent >= 0 ? ("下载进度 " + percent + "% (" + mb + ")") : ("已下载 " + mb));
+                    }
+
+                    @Override
+                    public void onComplete(java.io.File apkFile) {
+                        if (!dlg.isShowing()) return;
+                        tvProg.setText("下载完成，正在拉起系统安装器…");
+                        bInApp.setEnabled(true);
+                        bInApp.setText("重新安装");
+                        boolean ok = UpdateManager.installApk(MainActivity.this, apkFile);
+                        if (!ok) {
+                            toast("请先允许本应用「安装未知应用」，授权后再次点击安装");
+                        }
+                    }
+
+                    @Override
+                    public void onError(String msg) {
+                        if (!dlg.isShowing()) return;
+                        tvProg.setTextColor(C_ERR);
+                        tvProg.setText("应用内下载失败：" + msg + "，可改用下方浏览器下载");
+                        bInApp.setEnabled(true);
+                        bInApp.setText("重试应用内下载");
+                    }
+                });
+            }
+        });
+        box.addView(bInApp, new LinearLayout.LayoutParams(MP, dp(44)));
+
+        // 方式 2：跳转系统浏览器 / 国内镜像下载
+        Button bBrowser = chipBtn("浏览器 / 镜像加速下载", false);
+        bBrowser.setBackground(ripple(roundStroke(C_INPUT, 99f, C_BORDER)));
+        bBrowser.setTextColor(C_TEXT);
+        bBrowser.setTypeface(Typeface.DEFAULT_BOLD);
+        bBrowser.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                dlg.dismiss();
+                String target = (info.mirrorApkUrl != null && info.mirrorApkUrl.length() > 0)
+                        ? info.mirrorApkUrl : info.releasePageUrl;
+                UpdateManager.openInBrowser(MainActivity.this, target);
+            }
+        });
+        LinearLayout.LayoutParams brLp = new LinearLayout.LayoutParams(MP, dp(42));
+        brLp.topMargin = dp(8);
+        box.addView(bBrowser, brLp);
+
+        LinearLayout subRow = hrow();
+        subRow.setPadding(0, dp(8), 0, 0);
+        Button bIgnore = chipBtn("忽略此版本", false);
+        bIgnore.setTextColor(C_SUB);
+        bIgnore.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                UpdateManager.ignoreVersion(MainActivity.this, info.versionName);
+                dlg.dismiss();
+            }
+        });
+        Button bLater = chipBtn("稍后再说", false);
+        bLater.setTextColor(C_SUB);
+        bLater.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                dlg.dismiss();
+            }
+        });
+        addChips(subRow, bIgnore, bLater);
+        box.addView(subRow);
+
+        dlg.show();
+        if (dlg.getWindow() != null) {
+            dlg.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        }
+    }
+
     private void refreshRunUi() {
         boolean running = MockRunService.running;
         if (btnStart != null && (running != lastRunState || !runUiInited)) {
-            btnStart.setText(running ? "停止模拟跑动" : "开始乐跑");
-            btnStart.setBackground(round(running ? C_ERR : C_MAIN, 14f));
+            btnStart.setText(running ? "停止模拟" : "开始乐跑");
+            btnStart.setBackground(ripple(round(running ? C_ERR : C_MAIN, 99f)));
             btnStart.setTextColor(0xFFFFFFFF);
         }
         if (trackView != null) {
@@ -1968,12 +2326,6 @@ public class MainActivity extends Activity {
             return;
         }
         if (!validateParams()) return;
-
-        // 首次点击开始乐跑时统一询问：自动跳转网页 / 网页起跑触发 / 网页流畅模式，后续可在应用设置里修改
-        if (!sp.getBoolean(K_ASKED_START_SETUP, false)) {
-            showFirstStartSetupDialog();
-            return;
-        }
         executeStartRun();
     }
 

@@ -67,6 +67,7 @@ public class NeuBrowserActivity extends Activity {
     private static final String K_LAST_RUN_URL_CAMPUS = "last_neu_run_url_campus";
     private static final String K_RF_EXCLUDE = "rf_exclude";
     private static final String K_RF_OFF = "rf_off";
+    private static final String K_REMEMBER_LOGIN = "remember_login";
     private static final String MOCK_OP = "android:mock_location";
 
     public static final String URL_WEBVPN = "https://webvpn.neu.edu.cn/";
@@ -76,15 +77,24 @@ public class NeuBrowserActivity extends Activity {
 
     private static final int C_BAR = 0xFFFFFFFF;
     private static final int C_DIALOG = 0xFFFFFFFF;
-    private static final int C_BORDER = 0xFFE6EAEF;
-    private static final int C_MAIN = 0xFFEDBA37;
-    private static final int C_WARN = 0xFF0EA5A4;
-    private static final int C_ERR = 0xFFFE4A49;
-    private static final int C_TEXT = 0xFF1F242D;
-    private static final int C_SUB = 0xFF7A8494;
+    private static final int C_BORDER = 0xFFDDD8CE;
+    private static final int C_INPUT = 0xFFEFECE6;
+    private static final int C_MAIN = 0xFFC84B31;
+    private static final int C_MAIN_BG = 0xFFFBF0EC;
+    private static final int C_MAIN_DEEP = 0xFF9F3520;
+    private static final int C_GREEN = 0xFF2A6F4E;
+    private static final int C_GREEN_BG = 0xFFECF5F0;
+    private static final int C_WARN = 0xFF9A5B13;
+    private static final int C_WARN_BG = 0xFFFDF4E7;
+    private static final int C_ERR = 0xFFC93B3B;
+    private static final int C_ERR_BG = 0xFFFCEFEF;
+    private static final int C_TEXT = 0xFF18181B;
+    private static final int C_SUB = 0xFF66625B;
 
     private WebView web;
     private ProgressBar progressBar;
+    private LinearLayout hintBanner;
+    private TextView tvHintBanner;
     private TextView tvRunPill;
     private ImageView ivFab;
     private LinearLayout floatPanel;
@@ -103,6 +113,7 @@ public class NeuBrowserActivity extends Activity {
     private int lastUiMode = -1; // 0=idle 1=standby 2=moving
     private String lastDistText = "";
     private long lastAutoJumpMs = 0L;
+    private long lastAutoLoginMs = 0L;
     private String lastInjectedUrl = "";
     private long lastInjectedAt = 0L;
 
@@ -142,17 +153,26 @@ public class NeuBrowserActivity extends Activity {
         bar.setBackgroundColor(C_BAR);
         bar.setPadding(dp(8), dp(6), dp(10), dp(6));
 
-        TextView btnHome = barBtn("返回首页", C_MAIN, 12.5f);
+        TextView btnHome = barBtn("‹ 首页", C_MAIN, 13.5f);
         btnHome.setTypeface(Typeface.DEFAULT_BOLD);
+        btnHome.setContentDescription("返回首页");
         btnHome.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                finish();
-                overridePendingTransition(0, 0);
+                // 保持浏览器实例存活，避免切换首页后丢失 WebView 会话与登录态
+                try {
+                    Intent home = new Intent(NeuBrowserActivity.this, MainActivity.class);
+                    home.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                    startActivity(home);
+                    overridePendingTransition(0, 0);
+                } catch (Throwable ignored) {
+                    finish();
+                }
             }
         });
 
         TextView btnBack = barBtn("←", C_TEXT, 17f);
+        btnBack.setContentDescription("网页后退");
         btnBack.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -162,6 +182,7 @@ public class NeuBrowserActivity extends Activity {
         });
 
         TextView btnReload = barBtn("↻", C_TEXT, 16f);
+        btnReload.setContentDescription("刷新网页");
         btnReload.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -170,6 +191,7 @@ public class NeuBrowserActivity extends Activity {
         });
 
         TextView btnRoute = barBtn("入口 ▾", C_SUB, 12.5f);
+        btnRoute.setContentDescription("切换东大乐跑入口");
         btnRoute.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -183,6 +205,7 @@ public class NeuBrowserActivity extends Activity {
         tvRunPill.setTextSize(12f);
         tvRunPill.setTypeface(Typeface.DEFAULT_BOLD);
         tvRunPill.setPadding(dp(10), dp(5), dp(10), dp(5));
+        tvRunPill.setContentDescription("运行状态，点击展开悬浮控制");
         tvRunPill.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -198,6 +221,40 @@ public class NeuBrowserActivity extends Activity {
         bar.addView(tvRunPill);
         root.addView(bar, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(46)));
+
+        // ---- 非阻塞首次引导提示条 ----
+        hintBanner = new LinearLayout(this);
+        hintBanner.setOrientation(LinearLayout.HORIZONTAL);
+        hintBanner.setGravity(Gravity.CENTER_VERTICAL);
+        hintBanner.setBackgroundColor(C_MAIN_BG);
+        hintBanner.setPadding(dp(12), dp(8), dp(10), dp(8));
+        hintBanner.setVisibility(View.GONE);
+
+        tvHintBanner = new TextView(this);
+        tvHintBanner.setTextSize(12f);
+        tvHintBanner.setTextColor(C_MAIN_DEEP);
+        tvHintBanner.setLineSpacing(dp(2), 1f);
+        hintBanner.addView(tvHintBanner, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView btnDismissHint = new TextView(this);
+        btnDismissHint.setText("知道了");
+        btnDismissHint.setTextSize(12f);
+        btnDismissHint.setTypeface(Typeface.DEFAULT_BOLD);
+        btnDismissHint.setTextColor(0xFFFFFFFF);
+        btnDismissHint.setBackground(round(C_MAIN, 99f));
+        btnDismissHint.setPadding(dp(10), dp(4), dp(10), dp(4));
+        btnDismissHint.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                hintBanner.setVisibility(View.GONE);
+            }
+        });
+        LinearLayout.LayoutParams dhLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        dhLp.leftMargin = dp(8);
+        hintBanner.addView(btnDismissHint, dhLp);
+        root.addView(hintBanner, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         // ---- WebView + 进度条覆盖层 + 悬浮控制层 ----
         FrameLayout contentFrame = new FrameLayout(this);
@@ -282,6 +339,15 @@ public class NeuBrowserActivity extends Activity {
         if (resId == 0) resId = getResources().getIdentifier("ic_launcher", "drawable", getPackageName());
         if (resId != 0) ivFab.setImageResource(resId);
         ivFab.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        ivFab.setContentDescription("悬浮控制球，点击展开跑步控制面板");
+        ivFab.setClickable(true);
+        ivFab.setFocusable(true);
+        ivFab.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                toggleFloatPanel();
+            }
+        });
         ivFab.setElevation(dp(8));
         if (Build.VERSION.SDK_INT >= 21) {
             ivFab.setOutlineProvider(new ViewOutlineProvider() {
@@ -322,18 +388,19 @@ public class NeuBrowserActivity extends Activity {
                     }
                     return true;
                 } else if (act == MotionEvent.ACTION_UP) {
-                    if (!moved) toggleFloatPanel();
+                    if (!moved) v.performClick();
                     return true;
                 }
                 return false;
             }
         });
 
-        // 展开态：透明底悬浮面板
+        // 展开态：高对比半透明浅色悬浮卡片，确保在卫星/亮色地图上清晰可读
         floatPanel = new LinearLayout(this);
         floatPanel.setOrientation(LinearLayout.VERTICAL);
-        floatPanel.setBackground(roundStroke(0x00000000, 16f, 0x66EDBA37));
+        floatPanel.setBackground(roundStroke(0xF5FFFFFF, 16f, C_BORDER));
         floatPanel.setPadding(dp(10), dp(10), dp(10), dp(10));
+        if (Build.VERSION.SDK_INT >= 21) floatPanel.setElevation(dp(10));
         floatPanel.setVisibility(View.GONE);
 
         tvFloatStat = new TextView(this);
@@ -341,10 +408,10 @@ public class NeuBrowserActivity extends Activity {
         tvFloatStat.setTextSize(12f);
         tvFloatStat.setTypeface(Typeface.DEFAULT_BOLD);
         tvFloatStat.setTextColor(C_TEXT);
-        tvFloatStat.setBackground(round(0xF2FFFFFF, 99f));
-        tvFloatStat.setPadding(dp(10), dp(4), dp(10), dp(4));
+        tvFloatStat.setBackground(round(C_INPUT, 10f));
+        tvFloatStat.setPadding(dp(10), dp(6), dp(10), dp(6));
         tvFloatStat.setGravity(Gravity.CENTER);
-        LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(dp(160), ViewGroup.LayoutParams.WRAP_CONTENT);
+        LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(dp(168), ViewGroup.LayoutParams.WRAP_CONTENT);
         stLp.bottomMargin = dp(8);
         floatPanel.addView(tvFloatStat, stLp);
 
@@ -359,30 +426,31 @@ public class NeuBrowserActivity extends Activity {
                 }
             }
         });
-        floatPanel.addView(btnFloatToggle, new LinearLayout.LayoutParams(dp(160), dp(36)));
+        floatPanel.addView(btnFloatToggle, new LinearLayout.LayoutParams(dp(168), dp(36)));
 
         Button btnAdd500 = floatBtn("+500m", false);
-        btnAdd500.setTextColor(C_MAIN);
+        btnAdd500.setTextColor(C_MAIN_DEEP);
+        btnAdd500.setBackground(roundStroke(C_MAIN_BG, 10f, 0xFFE6B3A6));
         btnAdd500.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 add500mFromBrowser();
             }
         });
-        LinearLayout.LayoutParams a5Lp = new LinearLayout.LayoutParams(dp(160), dp(34));
+        LinearLayout.LayoutParams a5Lp = new LinearLayout.LayoutParams(dp(168), dp(34));
         a5Lp.topMargin = dp(6);
         floatPanel.addView(btnAdd500, a5Lp);
 
         btnFloatCheckIn = floatBtn("扫脸打卡", false);
-        btnFloatCheckIn.setTextColor(0xFF0E7490);
-        btnFloatCheckIn.setBackground(round(0xF2E6FAF9, 10f));
+        btnFloatCheckIn.setTextColor(C_GREEN);
+        btnFloatCheckIn.setBackground(round(C_GREEN_BG, 10f));
         btnFloatCheckIn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 toggleCheckInFromBrowser();
             }
         });
-        LinearLayout.LayoutParams ckLp = new LinearLayout.LayoutParams(dp(160), dp(34));
+        LinearLayout.LayoutParams ckLp = new LinearLayout.LayoutParams(dp(168), dp(34));
         ckLp.topMargin = dp(6);
         floatPanel.addView(btnFloatCheckIn, ckLp);
 
@@ -421,7 +489,7 @@ public class NeuBrowserActivity extends Activity {
         subRow.addView(btnStop, lp0);
         subRow.addView(btnRef, lp1);
         subRow.addView(btnClose, lp2);
-        floatPanel.addView(subRow, new LinearLayout.LayoutParams(dp(160), ViewGroup.LayoutParams.WRAP_CONTENT));
+        floatPanel.addView(subRow, new LinearLayout.LayoutParams(dp(168), ViewGroup.LayoutParams.WRAP_CONTENT));
 
         floatDismissMask = new View(this);
         floatDismissMask.setBackgroundColor(Color.TRANSPARENT);
@@ -446,17 +514,23 @@ public class NeuBrowserActivity extends Activity {
         if (ivFab != null) ivFab.setVisibility(floatOpen ? View.GONE : View.VISIBLE);
         if (floatPanel != null) floatPanel.setVisibility(floatOpen ? View.VISIBLE : View.GONE);
         if (floatOpen && floatContainer != null && floatContainer.getParent() instanceof View) {
-            View parent = (View) floatContainer.getParent();
-            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) floatContainer.getLayoutParams();
-            int panelW = dp(188);
-            int panelH = dp(188);
-            int maxL = Math.max(dp(8), parent.getWidth() - panelW - dp(8));
-            int maxT = Math.max(dp(8), parent.getHeight() - panelH - dp(8));
-            if (lp.leftMargin > maxL) lp.leftMargin = maxL;
-            if (lp.topMargin > maxT) lp.topMargin = maxT;
-            if (lp.leftMargin < dp(8)) lp.leftMargin = dp(8);
-            if (lp.topMargin < dp(8)) lp.topMargin = dp(8);
-            floatContainer.setLayoutParams(lp);
+            final View parent = (View) floatContainer.getParent();
+            floatContainer.post(new Runnable() {
+                @Override
+                public void run() {
+                    if (!floatOpen || floatContainer == null) return;
+                    FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) floatContainer.getLayoutParams();
+                    int panelW = floatContainer.getWidth() > 0 ? floatContainer.getWidth() : dp(192);
+                    int panelH = floatContainer.getHeight() > 0 ? floatContainer.getHeight() : dp(236);
+                    int maxL = Math.max(dp(8), parent.getWidth() - panelW - dp(8));
+                    int maxT = Math.max(dp(8), parent.getHeight() - panelH - dp(8));
+                    if (lp.leftMargin > maxL) lp.leftMargin = maxL;
+                    if (lp.topMargin > maxT) lp.topMargin = maxT;
+                    if (lp.leftMargin < dp(8)) lp.leftMargin = dp(8);
+                    if (lp.topMargin < dp(8)) lp.topMargin = dp(8);
+                    floatContainer.setLayoutParams(lp);
+                }
+            });
         }
         lastUiMode = -1;
         updateRunStatusUi();
@@ -655,6 +729,20 @@ public class NeuBrowserActivity extends Activity {
                 }
             });
         }
+
+        @JavascriptInterface
+        public void onSaveLogin(final String user, final String pass) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    if (!sp.getBoolean(K_REMEMBER_LOGIN, true)) return;
+                    if (web == null || !isNeuLoginUrl(web.getUrl())) return;
+                    if (CredentialVault.save(NeuBrowserActivity.this, user, pass)) {
+                        Toast.makeText(NeuBrowserActivity.this, "已在本机加密记住登录，下次自动填充", Toast.LENGTH_SHORT).show();
+                    }
+                }
+            });
+        }
     }
 
     // ---------------- WebView 配置与自动钩子 ----------------
@@ -682,7 +770,13 @@ public class NeuBrowserActivity extends Activity {
         s.setAllowFileAccessFromFileURLs(false);
         s.setAllowUniversalAccessFromFileURLs(false);
         s.setSavePassword(false);
-        s.setSaveFormData(false);
+        s.setSaveFormData(true);
+        if (Build.VERSION.SDK_INT >= 26) {
+            try {
+                w.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_YES);
+            } catch (Throwable ignored) {
+            }
+        }
         if (Build.VERSION.SDK_INT >= 21) {
             s.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
         }
@@ -737,6 +831,7 @@ public class NeuBrowserActivity extends Activity {
                 super.onPageFinished(view, url);
                 rememberIfRunPage(url);
                 injectRunFilterAndHooks(view, url);
+                injectAutoLoginHelper(view, url);
                 tryAutoNavigateToCampusRun(view, url);
                 try {
                     if (Build.VERSION.SDK_INT >= 21) CookieManager.getInstance().flush();
@@ -905,12 +1000,96 @@ public class NeuBrowserActivity extends Activity {
         }
     }
 
+    private static boolean isNeuLoginUrl(String url) {
+        if (!isTrustedNeuHost(url)) return false;
+        String lower = url.toLowerCase(Locale.US);
+        return lower.contains("pass.neu.edu.cn")
+                || lower.contains("authserver")
+                || lower.contains("/login")
+                || lower.contains("webvpn.neu.edu.cn/users/sign_in");
+    }
+
+    private static String jsEscape(String s) {
+        if (s == null) return "";
+        return s.replace("\\", "\\\\")
+                .replace("'", "\\'")
+                .replace("\"", "\\\"")
+                .replace("\n", "\\n")
+                .replace("\r", "");
+    }
+
+    /**
+     * 在可信的东大统一身份认证/WebVPN 登录页：
+     * 1. 监听用户提交登录表单，将账号密码加密存入本机 Keystore；
+     * 2. 若本机已有已保存凭据且未在冷却期内，自动填充并（无验证码时）提交登录。
+     */
+    private void injectAutoLoginHelper(WebView view, String url) {
+        if (view == null || !isNeuLoginUrl(url)) return;
+        if (!sp.getBoolean(K_REMEMBER_LOGIN, true)) return;
+
+        String[] creds = CredentialVault.load(this);
+        boolean canAutoFill = false;
+        String uEsc = "", pEsc = "";
+        if (creds != null) {
+            uEsc = jsEscape(creds[0]);
+            pEsc = jsEscape(creds[1]);
+            long now = SystemClock.elapsedRealtime();
+            if (now - lastAutoLoginMs > 15000L) {
+                canAutoFill = true;
+                lastAutoLoginMs = now;
+            }
+        }
+
+        String js = "(function(){"
+                + "var findInputs=function(){"
+                + "  var p=document.querySelector('#pd,input[name=\"password\"],input[type=\"password\"]');"
+                + "  var u=document.querySelector('#un,input[name=\"username\"],input[name=\"user\"],input[type=\"text\"]');"
+                + "  return [u,p];"
+                + "};"
+                + "var saveNow=function(){"
+                + "  var ip=findInputs(); var u=ip[0], p=ip[1];"
+                + "  if(u&&p&&u.value&&p.value){try{NeuBridge.onSaveLogin(u.value,p.value);}catch(e){}}"
+                + "};"
+                + "if(!window.__CR_LOGIN_HOOK__){window.__CR_LOGIN_HOOK__=1;"
+                + "  document.addEventListener('submit',saveNow,true);"
+                + "  document.addEventListener('click',function(e){"
+                + "    var el=e.target; for(var i=0;i<4&&el;i++,el=el.parentElement){"
+                + "      var id=(el.id||'').toLowerCase(), tx=(el.innerText||el.value||'').trim();"
+                + "      if(id==='index_login_btn'||el.type==='submit'||tx==='登录'||tx==='登 录'||tx==='Sign in'){saveNow();break;}"
+                + "    }"
+                + "  },true);"
+                + "}"
+                + (canAutoFill ? (
+                "var setVal=function(el,v){"
+                + "  if(!el)return;"
+                + "  var d=Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,'value');"
+                + "  if(d&&d.set)d.set.call(el,v); else el.value=v;"
+                + "  el.dispatchEvent(new Event('input',{bubbles:true}));"
+                + "  el.dispatchEvent(new Event('change',{bubbles:true}));"
+                + "};"
+                + "setTimeout(function(){"
+                + "  var ip=findInputs(); var u=ip[0], p=ip[1];"
+                + "  if(!u||!p) return;"
+                + "  setVal(u,'" + uEsc + "'); setVal(p,'" + pEsc + "');"
+                + "  var cap=document.querySelector('input[name*=\"code\" i],input[id*=\"code\" i],input[placeholder*=\"验证\"],#captcha,.captcha');"
+                + "  var capVis=false; if(cap&&cap.getBoundingClientRect){var r=cap.getBoundingClientRect(); if(r.width>10&&r.height>10) capVis=true;}"
+                + "  if(capVis) return;"
+                + "  var btn=document.querySelector('#index_login_btn,button[type=\"submit\"],input[type=\"submit\"],.login-btn,.btn-login');"
+                + "  if(btn){try{btn.click();}catch(e){}}"
+                + "},450);") : "")
+                + "})();";
+        try {
+            if (Build.VERSION.SDK_INT >= 19) view.evaluateJavascript(js, null);
+        } catch (Throwable ignored) {
+        }
+    }
+
     private String targetZoneKeyword() {
-        double lat = parseSp("lat", 41.651436);
-        double lng = parseSp("lng", 123.413828);
-        double dHn = (lat - 41.651436) * (lat - 41.651436) + (lng - 123.413828) * (lng - 123.413828);
-        double d55 = (lat - 41.762865) * (lat - 41.762865) + (lng - 123.408033) * (lng - 123.408033);
-        double d54 = (lat - 41.765308) * (lat - 41.765308) + (lng - 123.417269) * (lng - 123.417269);
+        double lat = parseSp("lat", 41.651258);
+        double lng = parseSp("lng", 123.413925);
+        double dHn = (lat - 41.651258) * (lat - 41.651258) + (lng - 123.413925) * (lng - 123.413925);
+        double d55 = (lat - 41.762906) * (lat - 41.762906) + (lng - 123.407957) * (lng - 123.407957);
+        double d54 = (lat - 41.765288) * (lat - 41.765288) + (lng - 123.417234) * (lng - 123.417234);
         double best = Math.min(dHn, Math.min(d55, d54));
         if (best > 0.001) return "";
         if (best == dHn) return "浑南";
@@ -1184,8 +1363,8 @@ public class NeuBrowserActivity extends Activity {
         btnCampus.setAllCaps(false);
         btnCampus.setTextSize(14f);
         btnCampus.setTypeface(Typeface.DEFAULT_BOLD);
-        btnCampus.setTextColor(0xFFFFFFFF);
-        btnCampus.setBackground(round(0xFF4AD7D1, 13f));
+        btnCampus.setTextColor(C_TEXT);
+        btnCampus.setBackground(roundStroke(C_INPUT, 13f, C_BORDER));
         if (Build.VERSION.SDK_INT >= 21) btnCampus.setStateListAnimator(null);
         btnCampus.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -1214,86 +1393,11 @@ public class NeuBrowserActivity extends Activity {
     private AlertDialog activeNoticeDlg = null;
 
     private void showNoSavedUrlNoticeDialog(boolean isCampus) {
-        if (activeNoticeDlg != null && activeNoticeDlg.isShowing()) {
-            try { activeNoticeDlg.dismiss(); } catch (Throwable ignored) {}
-        }
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setBackground(roundStroke(C_DIALOG, 20f, C_BORDER));
-        box.setPadding(dp(20), dp(20), dp(20), dp(16));
-
-        TextView title = new TextView(this);
-        title.setText(isCampus ? "校园网进入提示 · 请手动打开乐跑" : "校外网进入提示 · 请手动打开乐跑");
-        title.setTextSize(17f);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
-        title.setTextColor(C_ERR);
-        box.addView(title);
-
-        TextView msg = new TextView(this);
-        msg.setText(isCampus
-                ? "1. 请先登录东北大学一号通门户。\n\n"
-                + "2. 登录进入主页后，直接在页面顶部搜索框输入「校园乐跑」，在搜索结果中点击打开校园乐跑网页。\n\n"
-                + "3. 软件不会自动帮您点击跳转，进入校园乐跑页面后系统会自动接管定位与点位过滤。"
-                : "1. 请先登录东北大学 WebVPN 门户。\n\n"
-                + "2. 登录后在资源列表中找到并点击进入「一号通门户」。\n\n"
-                + "3. 进入一号通主页后，在页面顶部搜索框输入「校园乐跑」，点击打开校园乐跑网页即可，进入后系统会自动接管定位与点位过滤。");
-        msg.setTextSize(13.5f);
-        msg.setTextColor(C_ERR);
-        msg.setLineSpacing(dp(3), 1f);
-        LinearLayout.LayoutParams mLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        mLp.topMargin = dp(12);
-        mLp.bottomMargin = dp(18);
-        box.addView(msg, mLp);
-
-        final Button btnOk = new Button(this);
-        btnOk.setAllCaps(false);
-        btnOk.setTextSize(14.5f);
-        btnOk.setTypeface(Typeface.DEFAULT_BOLD);
-        btnOk.setText("请仔细阅读 · 3 秒后可确定");
-        btnOk.setTextColor(C_SUB);
-        btnOk.setBackground(round(0xFFF2F5F8, 12f));
-        btnOk.setEnabled(false);
-        if (Build.VERSION.SDK_INT >= 21) btnOk.setStateListAnimator(null);
-        box.addView(btnOk, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(44)));
-
-        final AlertDialog dlg = new AlertDialog.Builder(this)
-                .setView(box)
-                .setCancelable(false)
-                .create();
-        activeNoticeDlg = dlg;
-
-        btnOk.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                dlg.dismiss();
-            }
-        });
-
-        dlg.show();
-        if (dlg.getWindow() != null) {
-            dlg.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-        }
-
-        final int[] secLeft = new int[]{3};
-        Runnable tickDown = new Runnable() {
-            @Override
-            public void run() {
-                if (isFinishing() || !dlg.isShowing()) return;
-                secLeft[0]--;
-                if (secLeft[0] > 0) {
-                    btnOk.setText("请仔细阅读 · " + secLeft[0] + " 秒后可确定");
-                    ui.postDelayed(this, 1000L);
-                } else {
-                    btnOk.setEnabled(true);
-                    btnOk.setText("我知道了");
-                    btnOk.setTextColor(0xFFFFFFFF);
-                    btnOk.setBackground(round(C_MAIN, 12f));
-                }
-            }
-        };
-        ui.postDelayed(tickDown, 1000L);
+        if (hintBanner == null || tvHintBanner == null) return;
+        tvHintBanner.setText(isCampus
+                ? "首次校园网进入：登录一号通后在顶部搜索「校园乐跑」打开，之后会自动记住网址。"
+                : "首次校外进入：登录 WebVPN → 进入「一号通门户」→ 顶部搜索「校园乐跑」打开，之后会自动记住网址。");
+        hintBanner.setVisibility(View.VISIBLE);
     }
 
     private void showRouteDialog() {
@@ -1323,8 +1427,8 @@ public class NeuBrowserActivity extends Activity {
             TextView row = new TextView(this);
             row.setText(items[i]);
             row.setTextSize(14.5f);
-            row.setTextColor(i == 4 ? C_ERR : (i == 2 ? 0xFF0EA5A4 : C_TEXT));
-            row.setBackground(round(0xFFF5F7FA, 12f));
+            row.setTextColor(i == 4 ? C_ERR : (i == 2 ? C_MAIN_DEEP : C_TEXT));
+            row.setBackground(round(C_INPUT, 12f));
             row.setPadding(dp(14), dp(12), dp(14), dp(12));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -1425,7 +1529,7 @@ public class NeuBrowserActivity extends Activity {
         btnCancel.setAllCaps(false);
         btnCancel.setTextSize(14f);
         btnCancel.setTextColor(C_TEXT);
-        btnCancel.setBackground(round(0xFFF2F5F8, 12f));
+        btnCancel.setBackground(round(C_INPUT, 12f));
         if (Build.VERSION.SDK_INT >= 21) btnCancel.setStateListAnimator(null);
         btnCancel.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -1501,12 +1605,12 @@ public class NeuBrowserActivity extends Activity {
                 tvRunPill.setBackground(pill(C_MAIN));
             } else if (mode == 1 && modeChanged) {
                 tvRunPill.setText("● 待命");
-                tvRunPill.setTextColor(0xFFFFFFFF);
-                tvRunPill.setBackground(pill(0xFF4AD7D1));
+                tvRunPill.setTextColor(C_WARN);
+                tvRunPill.setBackground(pill(C_WARN_BG));
             } else if (mode == 0 && modeChanged) {
                 tvRunPill.setText("控制");
-                tvRunPill.setTextColor(0xFF0E7490);
-                tvRunPill.setBackground(pill(0xFFE6FAF9));
+                tvRunPill.setTextColor(C_TEXT);
+                tvRunPill.setBackground(pill(C_INPUT));
             }
         }
         if (floatOpen && tvFloatStat != null) {
@@ -1515,13 +1619,13 @@ public class NeuBrowserActivity extends Activity {
                 tvFloatStat.setTextColor(C_ERR);
             } else if (mode == 4) {
                 tvFloatStat.setText("已达标 " + dNow + " km · 锁定终点");
-                tvFloatStat.setTextColor(0xFFB47B00);
+                tvFloatStat.setTextColor(C_GREEN);
             } else if (mode == 2) {
                 String dPart = MockRunService.sTargetDist > 0.5
                         ? (dNow + "/" + MockRunService.fmtKm(MockRunService.sTargetDist) + " km")
                         : (dNow + " km");
                 tvFloatStat.setText(dPart + " · " + MockRunService.pace(MockRunService.sSpeed) + "/km");
-                tvFloatStat.setTextColor(0xFFB47B00);
+                tvFloatStat.setTextColor(C_MAIN_DEEP);
             } else if (mode == 1) {
                 tvFloatStat.setText(MockRunService.sDistance > 0.5
                         ? ("已暂停 · " + MockRunService.fmtKm(MockRunService.sDistance) + " km")
@@ -1538,26 +1642,26 @@ public class NeuBrowserActivity extends Activity {
             if (mode == 3) {
                 btnFloatCheckIn.setText("结束打卡");
                 btnFloatCheckIn.setTextColor(0xFFFFFFFF);
-                btnFloatCheckIn.setBackground(round(0xEEFE4A49, 10f));
+                btnFloatCheckIn.setBackground(round(C_ERR, 10f));
             } else {
                 btnFloatCheckIn.setText("扫脸打卡");
-                btnFloatCheckIn.setTextColor(0xFF0E7490);
-                btnFloatCheckIn.setBackground(round(0xF2E6FAF9, 10f));
+                btnFloatCheckIn.setTextColor(C_GREEN);
+                btnFloatCheckIn.setBackground(round(C_GREEN_BG, 10f));
             }
         }
         if (modeChanged && btnFloatToggle != null) {
             if (mode == 2) {
                 btnFloatToggle.setText("暂停模拟");
                 btnFloatToggle.setTextColor(0xFFFFFFFF);
-                btnFloatToggle.setBackground(round(0xEEFE4A49, 10f));
+                btnFloatToggle.setBackground(round(C_ERR, 10f));
             } else if ((mode == 1 && MockRunService.sDistance > 0.5) || (mode == 0 && MockRunService.sSavedDist > 0.5)) {
                 btnFloatToggle.setText("继续跑动");
                 btnFloatToggle.setTextColor(0xFFFFFFFF);
-                btnFloatToggle.setBackground(round(0xEE4AD7D1, 10f));
+                btnFloatToggle.setBackground(round(C_GREEN, 10f));
             } else {
                 btnFloatToggle.setText("立即开跑");
                 btnFloatToggle.setTextColor(0xFFFFFFFF);
-                btnFloatToggle.setBackground(round(0xEEEDBA37, 10f));
+                btnFloatToggle.setBackground(round(C_MAIN, 10f));
             }
         }
     }
@@ -1666,8 +1770,8 @@ public class NeuBrowserActivity extends Activity {
         b.setAllCaps(false);
         b.setTextSize(12.5f);
         b.setTypeface(primary ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-        b.setTextColor(primary ? 0xFF061E16 : C_TEXT);
-        b.setBackground(primary ? round(0xDD2EE5A8, 10f) : roundStroke(0x77121922, 9f, 0x55FFFFFF));
+        b.setTextColor(primary ? 0xFFFFFFFF : C_TEXT);
+        b.setBackground(primary ? round(C_MAIN, 10f) : roundStroke(C_INPUT, 9f, C_BORDER));
         b.setPadding(dp(6), dp(4), dp(6), dp(4));
         b.setMinHeight(0);
         b.setMinimumHeight(0);

@@ -113,7 +113,7 @@ $BUILD    = Join-Path $root 'build'
 $DIST     = Join-Path $root 'dist'
 $KEYS     = Join-Path $root 'keys'
 $KS       = Join-Path $KEYS 'debug.keystore'
-$APK_NAME  = if ($Dev) { 'CampusRun-v1.0-dev.apk' } else { 'CampusRun-v1.0.apk' }
+$APK_NAME  = if ($Dev) { 'CampusRun-v2.0-dev.apk' } else { 'CampusRun-v2.0.apk' }
 $APK       = Join-Path $DIST $APK_NAME
 
 $MIN_SDK   = '23'

@@ -34,16 +34,16 @@ public class TrackView extends View {
     public TrackView(Context c) {
         super(c);
         pInfield.setStyle(Paint.Style.FILL);
-        pInfield.setColor(0xFFFFF8E6);
+        pInfield.setColor(0xFFEDF4EE);
 
         pRail.setStyle(Paint.Style.STROKE);
         pRail.setStrokeWidth(dp(15));
-        pRail.setColor(0xFFF5E6B8);
+        pRail.setColor(0xFFF1D4CB);
         pRail.setStrokeJoin(Paint.Join.ROUND);
 
         pFill.setStyle(Paint.Style.STROKE);
         pFill.setStrokeWidth(dp(10));
-        pFill.setColor(0xFFEDBA37);
+        pFill.setColor(0xFFC84B31);
         pFill.setStrokeJoin(Paint.Join.ROUND);
 
         pCenterLine.setStyle(Paint.Style.STROKE);
@@ -53,9 +53,9 @@ public class TrackView extends View {
 
         pStartLine.setStyle(Paint.Style.STROKE);
         pStartLine.setStrokeWidth(dp(2.6f));
-        pStartLine.setColor(0xFF4AD7D1);
+        pStartLine.setColor(0xFF18181B);
 
-        pDot.setColor(0xFFFE4A49);
+        pDot.setColor(0xFF18181B);
         pDot.setStyle(Paint.Style.FILL);
 
         pDotInner.setColor(0xFFFFFFFF);
@@ -63,7 +63,7 @@ public class TrackView extends View {
 
         pRing.setStyle(Paint.Style.STROKE);
         pRing.setStrokeWidth(dp(2.2f));
-        pRing.setColor(0x55FE4A49);
+        pRing.setColor(0x44C84B31);
     }
 
     private float dp(float v) {

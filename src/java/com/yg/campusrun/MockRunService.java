@@ -93,8 +93,14 @@ public class MockRunService extends Service {
     private long t0 = 0;
     private long lastTick = 0;
     private double drift = 0;
-    private double altitude = 14.0;
-    private double altitudeTarget = 14.0;
+    private double longDrift = 0;
+    private double paceWalk = 0;
+    private double multipathOffset = 0;
+    private int multipathTicksLeft = 0;
+    private double swayPhase = 0;
+    private double apexCutDepth = 0.65;
+    private double altitude = 42.0;
+    private double altitudeTarget = 42.0;
     private double startOffset = 0;
     private double laneOffset = 0;
     private double pacePhase = 0;
@@ -125,7 +131,15 @@ public class MockRunService extends Service {
                 Log.e(TAG, "step failed", e);
                 sError = String.valueOf(e.getMessage());
             }
-            if (running) handler.postDelayed(this, intervalMs);
+            if (running) {
+                // 模拟真实 GPS 非等间隔回调（基准 ±22%）
+                long nextDelay = intervalMs;
+                if (jitter && !sStandby && !sCheckIn) {
+                    long spread = Math.max(120L, (long) (intervalMs * 0.22));
+                    nextDelay = Math.max(650L, intervalMs - spread + rnd.nextInt((int) (spread * 2 + 1)));
+                }
+                handler.postDelayed(this, nextDelay);
+            }
         }
     };
 
@@ -284,22 +298,33 @@ public class MockRunService extends Service {
         } else {
             distance = Math.max(0.0, reqStartD);
             sElapsedMs = 0;
+            // 在 8 道标准塑胶跑道（宽约 9.7m）中间道次随机选择道次偏移（-2.0m ~ +2.0m）
+            laneOffset = (rnd.nextDouble() - 0.5) * 4.0;
+            track.radius = radius + laneOffset;
+            track.bakeToWaypoints(96);
             startOffset = rnd.nextDouble() * track.perimeter();
-            // 随机小幅道次偏移（-0.5m ~ +0.9m），避免偏出操场待测区
-            laneOffset = (rnd.nextDouble() - 0.35) * 1.4;
             sSavedStartOffset = startOffset;
             sSavedLaneOffset = laneOffset;
         }
         pacePhase = rnd.nextDouble() * 2.0 * Math.PI;
-        paceWaveLen = 210.0 + rnd.nextDouble() * 120.0;
-        paceBias = 0.975 + rnd.nextDouble() * 0.05;
+        paceWaveLen = 190.0 + rnd.nextDouble() * 150.0;
+        paceBias = 0.97 + rnd.nextDouble() * 0.06;
+        swayPhase = rnd.nextDouble() * 2.0 * Math.PI;
+        apexCutDepth = 0.45 + rnd.nextDouble() * 0.40;
         track.radius = radius + laneOffset;
+        if (!track.hasWaypoints()) {
+            track.bakeToWaypoints(96);
+        }
         sError = null;
         sDistance = distance;
         sTargetDist = targetDist;
         sLapsDone = (int) Math.floor(distance / track.perimeter());
         prevBearing = 0f;
         drift = 0;
+        longDrift = 0;
+        paceWalk = 0;
+        multipathOffset = 0;
+        multipathTicksLeft = 0;
 
         if (!prepareProviders()) {
             stopRun("未能注册模拟位置，请把本 App 设为模拟位置信息应用", false);
@@ -400,14 +425,19 @@ public class MockRunService extends Service {
         }
     }
 
-    /** 带生理性起伏的瞬时速度（m/s），每次开跑相位与周期独立随机。 */
+    /** 带生理性起伏 + 随机游走的瞬时速度（m/s），每次开跑相位与周期独立随机。 */
     private double instantSpeed(double d) {
         double cycle = 2 * Math.PI * d / paceWaveLen + pacePhase;
-        double wave = 1.0 + 0.075 * Math.sin(cycle) + 0.028 * Math.sin(2.7 * cycle + 1.3);
-        double noise = 1.0 + (rnd.nextDouble() - 0.5) * 0.05;
-        double curve = track.isCurve(d + startOffset) ? 0.955 : 1.0;
-        double warm = d < 30 ? 0.7 + 0.3 * (d / 30.0) : 1.0;
-        double v = baseSpeed * paceBias * wave * noise * curve * warm;
+        double wave = 1.0 + 0.075 * Math.sin(cycle) + 0.032 * Math.sin(2.4 * cycle + 1.1);
+        // 一阶自回归随机游走：模拟真实跑步中偶发几秒的轻微提速/放缓
+        paceWalk = paceWalk * 0.88 + rnd.nextGaussian() * 0.028;
+        if (paceWalk > 0.11) paceWalk = 0.11;
+        if (paceWalk < -0.11) paceWalk = -0.11;
+        double noise = 1.0 + (rnd.nextDouble() - 0.5) * 0.07;
+        double cf = track.curveFactor(d + startOffset);
+        double curve = 1.0 - 0.055 * cf;
+        double warm = d < 35 ? 0.68 + 0.32 * (d / 35.0) : 1.0;
+        double v = baseSpeed * paceBias * (wave + paceWalk) * noise * curve * warm;
         if (v < 0.55) v = 0.55;
         if (v > 8.5) v = 8.5;
         return v;
@@ -415,10 +445,23 @@ public class MockRunService extends Service {
 
     private void inject(double d, double v) {
         double posD = d + startOffset;
-        track.localAt(posD, tmpLocal);
-        track.localAt(posD + 0.8, tmpAhead);
+        double longNoise = 0;
+        if (jitter && v > 0.05) {
+            // 纵向（沿切线）GPS 测距抖动，仅作用于瞬时上报点，不影响真实累计距离
+            longDrift = longDrift * 0.72 + rnd.nextGaussian() * 0.42;
+            if (longDrift > 1.05) longDrift = 1.05;
+            if (longDrift < -1.05) longDrift = -1.05;
+            longNoise = longDrift + rnd.nextGaussian() * 0.28;
+            if (longNoise > 1.25) longNoise = 1.25;
+            if (longNoise < -1.25) longNoise = -1.25;
+        }
+
+        double renderD = posD + longNoise;
+        track.localAt(renderD, tmpLocal);
+        track.localAt(renderD + 1.2, tmpAhead);
         double tx = tmpAhead[0] - tmpLocal[0], ty = tmpAhead[1] - tmpLocal[1];
         double tl = Math.hypot(tx, ty);
+        // 逆时针跑道外法向（右手坐标系：x=北 y=东，逆时针切线左转 90° 为内侧，右转为外侧）
         double nx = 0, ny = 0;
         if (tl > 1e-6) {
             nx = -ty / tl;
@@ -427,11 +470,37 @@ public class MockRunService extends Service {
 
         double off = 0;
         if (jitter && v > 0.05) {
-            // 横向缓慢自然摆动，幅度收紧至 ±0.45m 以内防止跑出待测区
-            drift = drift * 0.85 + (rnd.nextDouble() - 0.5) * 0.22;
-            if (drift > 0.45) drift = 0.45;
-            if (drift < -0.45) drift = -0.45;
-            off = drift + rnd.nextGaussian() * 0.12;
+            // 1. 慢速相关横向游走（OU 过程，模拟跑者不沿严格直线跑 + GPS 漂移）
+            drift = drift * 0.86 + rnd.nextGaussian() * 0.34;
+            if (drift > 1.35) drift = 1.35;
+            if (drift < -1.35) drift = -1.35;
+
+            // 2. 中频人体自然左右微摆（周期约 22m & 47m）
+            double sway = 0.26 * Math.sin(2.0 * Math.PI * d / 23.0 + swayPhase)
+                    + 0.18 * Math.sin(2.0 * Math.PI * d / 47.0 + swayPhase * 1.7);
+
+            // 3. 弯心切内道习惯（向跑道内侧偏移 0.45~0.85m）
+            double apexCut = -apexCutDepth * track.curveFactor(posD);
+
+            // 4. 偶发多径小毛刺（每 ~30 秒出现 2~4 秒轻微 GPS 信号偏离再收敛）
+            if (multipathTicksLeft > 0) {
+                multipathTicksLeft--;
+                if (multipathTicksLeft == 0) multipathOffset *= 0.4;
+            } else {
+                multipathOffset *= 0.6;
+                if (rnd.nextDouble() < 0.035) {
+                    multipathTicksLeft = 2 + rnd.nextInt(3);
+                    multipathOffset = (rnd.nextBoolean() ? 1.0 : -1.0) * (0.9 + rnd.nextDouble() * 0.9);
+                }
+            }
+
+            // 5. 瞬时 GPS 测量高斯误差
+            double meas = rnd.nextGaussian() * 0.55;
+
+            off = drift + sway + apexCut + multipathOffset + meas;
+            // 硬边界钳制，保证加上 laneOffset 后仍安全留在塑胶跑道宽度内
+            if (off > 2.4) off = 2.4;
+            if (off < -2.4) off = -2.4;
         }
 
         double[] geo = track.localToGeo(tmpLocal[0] + nx * off, tmpLocal[1] + ny * off);
@@ -449,33 +518,36 @@ public class MockRunService extends Service {
 
         float bearing;
         if (tl > 1e-6) {
-            double[] g2 = track.localToGeo(tmpAhead[0], tmpAhead[1]);
+            double[] g2 = track.localToGeo(tmpAhead[0] + nx * (off * 0.5), tmpAhead[1] + ny * (off * 0.5));
             bearing = (float) TrackPath.bearing(lat, lng, g2[0], g2[1]);
+            if (jitter && v > 0.05) {
+                bearing = (float) ((bearing + rnd.nextGaussian() * 2.6 + 360.0) % 360.0);
+            }
         } else {
             bearing = prevBearing;
         }
-        // 方位角平滑，避免抖动
+        // 方位角轻度平滑（0.65 权重保留自然转向波动）
         bearing = smoothBearing(prevBearing, bearing);
         prevBearing = bearing;
 
-        altitude += (altitudeTarget - altitude) * 0.08;
-        if (rnd.nextDouble() < 0.02) altitudeTarget = 8 + rnd.nextDouble() * 14;
+        altitude += (altitudeTarget - altitude) * 0.12 + (jitter ? rnd.nextGaussian() * 0.18 : 0);
+        if (rnd.nextDouble() < 0.03) altitudeTarget = 38.0 + rnd.nextDouble() * 10.0;
 
-        float acc = 3.5f + (float) (Math.abs(rnd.nextGaussian()) * 1.6f);
-        if (acc > 12f) acc = 12f;
+        float acc = 4.2f + (float) (Math.abs(rnd.nextGaussian()) * 2.6f);
+        if (acc > 15f) acc = 15f;
 
         sLat = lat;
         sLng = lng;
         push(LocationManager.GPS_PROVIDER, lat, lng, acc, bearing, (float) v);
         if ((pushTickCount++ % 3) == 0) {
-            push(LocationManager.NETWORK_PROVIDER, lat, lng, Math.max(acc, 12f), bearing, (float) v);
+            push(LocationManager.NETWORK_PROVIDER, lat, lng, Math.max(acc, 14f), bearing, (float) v);
         }
     }
 
     private float smoothBearing(float prev, float cur) {
         if (prev == 0f) return cur;
         float diff = ((cur - prev + 540f) % 360f) - 180f;
-        return (prev + diff * 0.5f + 360f) % 360f;
+        return (prev + diff * 0.65f + 360f) % 360f;
     }
 
     private void push(String provider, double lat, double lng, float acc, float bearing, float speed) {

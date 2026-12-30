@@ -6,88 +6,108 @@ struct NeuBrowserScreen: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var webViewRef: WKWebView? = nil
+    @State private var webCanGoBack = false
+    @State private var webProgress: Double = 0
     @State private var showPortalMenu = false
     @State private var floatExpanded = false
-    @State private var floatOffset = CGSize.zero
+    @State private var floatBaseOffset = CGSize.zero
+    @GestureState private var floatDragOffset = CGSize.zero
     @State private var showCheckInConfirm = false
-    @State private var showNoUrlNotice = false
+    @State private var showNoUrlBanner = false
     @State private var noticeIsCampus = false
-    @State private var noticeCountdown = 3
 
     private let urlWebVpn = "https://webvpn.neu.edu.cn/"
     private let urlDirect = "https://portal.neu.edu.cn"
 
     var body: some View {
-        ZStack {
-            VStack(spacing: 0) {
-                topBar
-                NeuWebViewRepresentable(store: store, webViewRef: $webViewRef)
-            }
-            .background(Color.white)
+        GeometryReader { geo in
+            ZStack {
+                VStack(spacing: 0) {
+                    topBar
 
-            // 悬浮面板展开时点空白区域自动收起
-            if floatExpanded {
-                Color.black.opacity(0.001)
-                    .ignoresSafeArea()
-                    .onTapGesture {
-                        withAnimation(.spring(response: 0.25)) {
-                            floatExpanded = false
+                    if webProgress > 0.01 && webProgress < 0.99 {
+                        GeometryReader { pGeo in
+                            Rectangle()
+                                .fill(TrackClay.primary)
+                                .frame(width: pGeo.size.width * CGFloat(webProgress), height: 2)
                         }
+                        .frame(height: 2)
                     }
-            }
 
-            // 悬浮控制球
-            VStack {
-                Spacer()
-                HStack {
+                    if showNoUrlBanner {
+                        HStack(spacing: 8) {
+                            Text(noticeIsCampus
+                                 ? "首次校园网进入：登录一号通后在顶部搜索「校园乐跑」打开，之后会自动记住网址。"
+                                 : "首次校外进入：登录 WebVPN → 进入「一号通门户」→ 顶部搜索「校园乐跑」打开，之后会自动记住网址。")
+                                .font(.caption)
+                                .foregroundColor(TrackClay.primaryDeep)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 4)
+                            Button("知道了") {
+                                withAnimation(.easeOut(duration: 0.2)) { showNoUrlBanner = false }
+                            }
+                            .font(.caption.bold())
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(TrackClay.primary)
+                            .foregroundColor(.white)
+                            .cornerRadius(999)
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(TrackClay.primaryTint)
+                    }
+
+                    NeuWebViewRepresentable(
+                        store: store,
+                        webViewRef: $webViewRef,
+                        canGoBack: $webCanGoBack,
+                        estimatedProgress: $webProgress
+                    )
+                }
+                .background(TrackClay.surface)
+
+                // 悬浮面板展开时点空白区域自动收起
+                if floatExpanded {
+                    Color.black.opacity(0.001)
+                        .ignoresSafeArea()
+                        .onTapGesture {
+                            withAnimation(.spring(response: 0.25)) {
+                                floatExpanded = false
+                            }
+                        }
+                }
+
+                // 悬浮控制球（支持持久化拖拽与安全边界钳制）
+                VStack {
                     Spacer()
-                    floatingControl
-                        .offset(floatOffset)
-                        .gesture(
-                            DragGesture()
-                                .onChanged { value in
-                                    floatOffset = value.translation
-                                }
-                        )
-                        .padding(.trailing, 14)
-                        .padding(.bottom, 24)
-                }
-            }
-
-            // 标红 3 秒不可取消提醒弹窗：提示用户手动进入校园乐跑网址
-            if showNoUrlNotice {
-                Color.black.opacity(0.56)
-                    .ignoresSafeArea()
-                VStack(alignment: .leading, spacing: 12) {
-                    Text(noticeIsCampus ? "校园网进入提示 · 请手动打开乐跑" : "校外网进入提示 · 请手动打开乐跑")
-                        .font(.headline.bold())
-                        .foregroundColor(Color(hex: 0xFE4A49))
-                    Text(noticeIsCampus
-                         ? "1. 请先登录东北大学一号通门户。\n\n2. 登录进入主页后，直接在页面顶部搜索框输入「校园乐跑」，在搜索结果中点击打开校园乐跑网页。\n\n3. 软件不会自动帮您点击跳转，进入校园乐跑页面后系统会自动接管定位与点位过滤。"
-                         : "1. 请先登录东北大学 WebVPN 门户。\n\n2. 登录后在资源列表中找到并点击进入「一号通门户」。\n\n3. 进入一号通主页后，在页面顶部搜索框输入「校园乐跑」，点击打开校园乐跑网页即可，进入后系统会自动接管定位与点位过滤。")
-                        .font(.subheadline)
-                        .foregroundColor(Color(hex: 0xFE4A49))
-                        .fixedSize(horizontal: false, vertical: true)
-                    Button(action: {
-                        if noticeCountdown <= 0 {
-                            showNoUrlNotice = false
-                        }
-                    }) {
-                        Text(noticeCountdown > 0 ? "请仔细阅读 · \(noticeCountdown) 秒后可确定" : "我知道了")
-                            .font(.subheadline.bold())
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 12)
-                            .background(noticeCountdown > 0 ? Color(hex: 0xF2F5F8) : Color(hex: 0xEDBA37))
-                            .foregroundColor(noticeCountdown > 0 ? Color(hex: 0x7A8494) : .white)
-                            .cornerRadius(12)
+                    HStack {
+                        Spacer()
+                        floatingControl
+                            .offset(clampedOffset(
+                                CGSize(
+                                    width: floatBaseOffset.width + floatDragOffset.width,
+                                    height: floatBaseOffset.height + floatDragOffset.height
+                                ),
+                                in: geo.size
+                            ))
+                            .gesture(
+                                DragGesture()
+                                    .updating($floatDragOffset) { value, state, _ in
+                                        state = value.translation
+                                    }
+                                    .onEnded { value in
+                                        let next = CGSize(
+                                            width: floatBaseOffset.width + value.translation.width,
+                                            height: floatBaseOffset.height + value.translation.height
+                                        )
+                                        floatBaseOffset = clampedOffset(next, in: geo.size)
+                                    }
+                            )
+                            .padding(.trailing, 14)
+                            .padding(.bottom, 24)
                     }
-                    .disabled(noticeCountdown > 0)
                 }
-                .padding(18)
-                .background(Color.white)
-                .cornerRadius(18)
-                .shadow(color: Color.black.opacity(0.2), radius: 20, y: 8)
-                .padding(.horizontal, 24)
             }
         }
         .onAppear {
@@ -99,9 +119,7 @@ struct NeuBrowserScreen: View {
             } else {
                 loadUrl(urlWebVpn)
                 noticeIsCampus = false
-                showNoUrlNotice = true
-                noticeCountdown = 3
-                startNoticeCountdown()
+                showNoUrlBanner = true
             }
         }
         .alert("扫脸打卡提示", isPresented: $showCheckInConfirm) {
@@ -114,21 +132,39 @@ struct NeuBrowserScreen: View {
         }
     }
 
+    private func clampedOffset(_ raw: CGSize, in size: CGSize) -> CGSize {
+        let minX = -(size.width - 78)
+        let maxX: CGFloat = 0
+        let minY = -(size.height - 150)
+        let maxY: CGFloat = 0
+        return CGSize(
+            width: min(maxX, max(minX, raw.width)),
+            height: min(maxY, max(minY, raw.height))
+        )
+    }
+
     private var topBar: some View {
         HStack(spacing: 12) {
             Button(action: { dismiss() }) {
-                Text("返回首页")
+                Text("‹ 首页")
                     .font(.subheadline.bold())
-                    .foregroundColor(Color(hex: 0x0E7490))
+                    .foregroundColor(TrackClay.primary)
             }
+            .accessibilityLabel("返回首页")
+
             Button(action: { webViewRef?.goBack() }) {
                 Image(systemName: "arrow.left")
-                    .foregroundColor(Color(hex: 0x1F242D))
+                    .foregroundColor(webCanGoBack ? TrackClay.ink : TrackClay.border)
             }
+            .disabled(!webCanGoBack)
+            .accessibilityLabel("网页后退")
+
             Button(action: { webViewRef?.reload() }) {
                 Image(systemName: "arrow.clockwise")
-                    .foregroundColor(Color(hex: 0x1F242D))
+                    .foregroundColor(TrackClay.ink)
             }
+            .accessibilityLabel("刷新网页")
+
             Menu {
                 Button("WebVPN 入口") { loadUrl(urlWebVpn) }
                 Button("校园网直连入口") { loadUrl(urlDirect) }
@@ -138,29 +174,35 @@ struct NeuBrowserScreen: View {
             } label: {
                 Text("入口 ▾")
                     .font(.subheadline)
-                    .foregroundColor(Color(hex: 0x7A8494))
+                    .foregroundColor(TrackClay.sub)
             }
+            .accessibilityLabel("切换东大乐跑入口")
 
             Spacer()
 
-            Text(statusText)
-                .font(.caption.bold())
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .background(statusBg)
-                .foregroundColor(statusFg)
-                .cornerRadius(999)
+            Button(action: {
+                withAnimation(.spring(response: 0.25)) { floatExpanded.toggle() }
+            }) {
+                Text(statusText)
+                    .font(.caption.bold())
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(statusBg)
+                    .foregroundColor(statusFg)
+                    .cornerRadius(999)
+            }
+            .accessibilityLabel("运行状态，点击展开或收起悬浮控制")
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .background(Color.white)
-        .overlay(Rectangle().frame(height: 1).foregroundColor(Color(hex: 0xEDF0F3)), alignment: .bottom)
+        .background(TrackClay.surface)
+        .overlay(Rectangle().frame(height: 1).foregroundColor(TrackClay.div), alignment: .bottom)
     }
 
     private var floatingControl: some View {
         VStack(alignment: .trailing, spacing: 8) {
             if floatExpanded {
-                VStack(spacing: 8) {
+                VStack(spacing: 7) {
                     Button(action: {
                         if store.isRunning {
                             if store.isStandby {
@@ -176,11 +218,11 @@ struct NeuBrowserScreen: View {
                              ? (store.savedDistanceMeters > 0.5 ? "继续乐跑" : "开始乐跑")
                              : (store.isStandby ? (store.distanceMeters > 0.5 ? "继续跑动" : "立即起跑") : "暂停模拟"))
                             .font(.caption.bold())
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 8)
-                            .background(store.isRunning && !store.isStandby ? Color(hex: 0xFE4A49) : Color(hex: 0xEDBA37))
+                            .frame(width: 112)
+                            .padding(.vertical, 9)
+                            .background(store.isRunning && !store.isStandby ? TrackClay.danger : TrackClay.primary)
                             .foregroundColor(.white)
-                            .cornerRadius(12)
+                            .cornerRadius(10)
                     }
                     Button(action: {
                         store.addDistance(meters: 500)
@@ -191,12 +233,12 @@ struct NeuBrowserScreen: View {
                     }) {
                         Text("+500m")
                             .font(.caption.bold())
-                            .padding(.horizontal, 12)
+                            .frame(width: 112)
                             .padding(.vertical, 8)
-                            .background(Color.white.opacity(0.95))
-                            .foregroundColor(Color(hex: 0x0E7490))
-                            .cornerRadius(12)
-                            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(hex: 0x4AD7D1), lineWidth: 1))
+                            .background(TrackClay.primaryTint)
+                            .foregroundColor(TrackClay.primaryDeep)
+                            .cornerRadius(10)
+                            .overlay(RoundedRectangle(cornerRadius: 10).stroke(TrackClay.primaryBorder, lineWidth: 1))
                     }
                     Button(action: {
                         if store.isCheckIn {
@@ -209,12 +251,11 @@ struct NeuBrowserScreen: View {
                     }) {
                         Text(store.isCheckIn ? "结束打卡" : "扫脸打卡")
                             .font(.caption.bold())
-                            .padding(.horizontal, 12)
+                            .frame(width: 112)
                             .padding(.vertical, 8)
-                            .background(store.isCheckIn ? Color(hex: 0xFE4A49) : Color(hex: 0xE6FAF9))
-                            .foregroundColor(store.isCheckIn ? .white : Color(hex: 0x0E7490))
-                            .cornerRadius(12)
-                            .overlay(RoundedRectangle(cornerRadius: 12).stroke(store.isCheckIn ? Color(hex: 0xFE4A49) : Color(hex: 0x4AD7D1), lineWidth: 1))
+                            .background(store.isCheckIn ? TrackClay.danger : TrackClay.successTint)
+                            .foregroundColor(store.isCheckIn ? .white : TrackClay.success)
+                            .cornerRadius(10)
                     }
                     if store.isRunning {
                         Button(action: {
@@ -223,33 +264,39 @@ struct NeuBrowserScreen: View {
                         }) {
                             Text("停止模拟")
                                 .font(.caption.bold())
-                                .padding(.horizontal, 12)
+                                .frame(width: 112)
                                 .padding(.vertical, 8)
-                                .background(Color.white.opacity(0.95))
-                                .foregroundColor(Color(hex: 0xFE4A49))
-                                .cornerRadius(12)
-                                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(hex: 0xFFE5E5), lineWidth: 1))
+                                .background(TrackClay.dangerTint)
+                                .foregroundColor(TrackClay.danger)
+                                .cornerRadius(10)
+                                .overlay(RoundedRectangle(cornerRadius: 10).stroke(TrackClay.dangerBorder, lineWidth: 1))
                         }
                     }
                 }
+                .padding(10)
+                .background(TrackClay.surface.opacity(0.96))
+                .cornerRadius(16)
+                .overlay(RoundedRectangle(cornerRadius: 16).stroke(TrackClay.border, lineWidth: 1))
+                .shadow(color: Color.black.opacity(0.14), radius: 14, y: 6)
             }
 
             Button(action: { withAnimation(.spring(response: 0.25)) { floatExpanded.toggle() } }) {
                 ZStack {
                     Circle()
-                        .fill(LinearGradient(colors: [Color(hex: 0xEDBA37), Color(hex: 0x4AD7D1)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                        .fill(TrackClay.primary)
                         .frame(width: 50, height: 50)
-                        .shadow(color: Color(hex: 0xEDBA37).opacity(0.45), radius: 8, y: 4)
+                        .shadow(color: TrackClay.primary.opacity(0.32), radius: 8, y: 4)
                     Image(systemName: floatExpanded ? "xmark" : "slider.horizontal.3")
-                        .font(.system(size: 20, weight: .bold))
+                        .font(.system(size: 19, weight: .bold))
                         .foregroundColor(.white)
                 }
             }
+            .accessibilityLabel(floatExpanded ? "收起悬浮控制面板" : "展开悬浮控制面板")
         }
     }
 
     private var statusText: String {
-        if !store.isRunning { return "未启动" }
+        if !store.isRunning { return "控制" }
         if store.isCheckIn { return "● 打卡中" }
         if store.isGoalReached { return "● 已达标" }
         if store.isStandby { return store.distanceMeters > 0.5 ? String(format: "● 暂停 %.2f", store.distanceMeters / 1000.0) : "● 待命" }
@@ -257,17 +304,17 @@ struct NeuBrowserScreen: View {
     }
 
     private var statusBg: Color {
-        if !store.isRunning { return Color(hex: 0xF2F5F8) }
-        if store.isCheckIn { return Color(hex: 0xFFE5E5) }
-        if store.isStandby && !store.isGoalReached { return Color(hex: 0xE6FAF9) }
-        return Color(hex: 0xFFF5D6)
+        if !store.isRunning { return TrackClay.input }
+        if store.isCheckIn { return TrackClay.danger }
+        if store.isGoalReached { return TrackClay.success }
+        if store.isStandby { return TrackClay.warnTint }
+        return TrackClay.primary
     }
 
     private var statusFg: Color {
-        if !store.isRunning { return Color(hex: 0x7A8494) }
-        if store.isCheckIn { return Color(hex: 0xFE4A49) }
-        if store.isStandby && !store.isGoalReached { return Color(hex: 0x0E7490) }
-        return Color(hex: 0xB47B00)
+        if !store.isRunning { return TrackClay.ink }
+        if store.isStandby && !store.isGoalReached && !store.isCheckIn { return TrackClay.warn }
+        return .white
     }
 
     private func loadUrl(_ str: String) {
@@ -275,24 +322,16 @@ struct NeuBrowserScreen: View {
             webViewRef?.load(URLRequest(url: u))
         }
     }
-
-    private func startNoticeCountdown() {
-        Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { t in
-            if noticeCountdown > 0 {
-                noticeCountdown -= 1
-            } else {
-                t.invalidate()
-            }
-        }
-    }
 }
 
 struct NeuWebViewRepresentable: UIViewRepresentable {
     @ObservedObject var store: RunStore
     @Binding var webViewRef: WKWebView?
+    @Binding var canGoBack: Bool
+    @Binding var estimatedProgress: Double
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(store: store)
+        Coordinator(store: store, canGoBack: $canGoBack, estimatedProgress: $estimatedProgress)
     }
 
     func makeUIView(context: Context) -> WKWebView {
@@ -301,7 +340,7 @@ struct NeuWebViewRepresentable: UIViewRepresentable {
         let ucc = WKUserContentController()
         ucc.add(context.coordinator, name: "crBridge")
 
-        let safeIds = store.rfExclude
+        let safeIds = store.rfOff ? [] : store.rfExclude
             .filter { $0.allSatisfy { $0.isNumber } && !$0.isEmpty }
             .sorted()
         let excludeCsv = safeIds.isEmpty ? "0" : safeIds.joined(separator: ",")
@@ -314,6 +353,7 @@ struct NeuWebViewRepresentable: UIViewRepresentable {
         web.allowsBackForwardNavigationGestures = true
         web.isOpaque = false
         web.backgroundColor = UIColor.white
+        context.coordinator.observe(web)
         DispatchQueue.main.async { self.webViewRef = web }
         return web
     }
@@ -341,7 +381,25 @@ struct NeuWebViewRepresentable: UIViewRepresentable {
 
     final class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
         let store: RunStore
-        init(store: RunStore) { self.store = store }
+        @Binding var canGoBack: Bool
+        @Binding var estimatedProgress: Double
+        private var progressObs: NSKeyValueObservation?
+        private var backObs: NSKeyValueObservation?
+
+        init(store: RunStore, canGoBack: Binding<Bool>, estimatedProgress: Binding<Double>) {
+            self.store = store
+            self._canGoBack = canGoBack
+            self._estimatedProgress = estimatedProgress
+        }
+
+        func observe(_ webView: WKWebView) {
+            progressObs = webView.observe(\.estimatedProgress, options: [.new]) { [weak self] wv, _ in
+                DispatchQueue.main.async { self?.estimatedProgress = wv.estimatedProgress }
+            }
+            backObs = webView.observe(\.canGoBack, options: [.new]) { [weak self] wv, _ in
+                DispatchQueue.main.async { self?.canGoBack = wv.canGoBack }
+            }
+        }
 
         func webView(_ webView: WKWebView,
                      decidePolicyFor navigationAction: WKNavigationAction,
@@ -359,9 +417,9 @@ struct NeuWebViewRepresentable: UIViewRepresentable {
             if sp.name.contains("浑南") { return "浑南" }
             if sp.name.contains("五五") { return "五五" }
             if sp.name.contains("五四") { return "五四" }
-            let dHn = pow(sp.lat - 41.651436, 2) + pow(sp.lng - 123.413828, 2)
-            let d55 = pow(sp.lat - 41.762865, 2) + pow(sp.lng - 123.408033, 2)
-            let d54 = pow(sp.lat - 41.765308, 2) + pow(sp.lng - 123.417269, 2)
+            let dHn = pow(sp.lat - 41.651258, 2) + pow(sp.lng - 123.413925, 2)
+            let d55 = pow(sp.lat - 41.762906, 2) + pow(sp.lng - 123.407957, 2)
+            let d54 = pow(sp.lat - 41.765288, 2) + pow(sp.lng - 123.417234, 2)
             let best = min(dHn, min(d55, d54))
             if best > 0.001 { return "" }
             if best == dHn { return "浑南" }
@@ -369,9 +427,70 @@ struct NeuWebViewRepresentable: UIViewRepresentable {
             return "五四"
         }
 
+        private var lastAutoLoginDate: Date = .distantPast
+
+        private func isNeuLoginUrl(_ url: String) -> Bool {
+            let l = url.lowercased()
+            return l.contains("pass.neu.edu.cn") || l.contains("authserver") || l.contains("/login") || l.contains("webvpn.neu.edu.cn/users/sign_in")
+        }
+
+        private func jsEsc(_ s: String) -> String {
+            return s.replacingOccurrences(of: "\\", with: "\\\\")
+                .replacingOccurrences(of: "'", with: "\\'")
+                .replacingOccurrences(of: "\"", with: "\\\"")
+                .replacingOccurrences(of: "\n", with: "\\n")
+        }
+
+        private func injectAutoLoginIfNeeded(_ webView: WKWebView, url: String) {
+            guard store.rememberLogin, isNeuLoginUrl(url) else { return }
+            var fillBlock = ""
+            if let (u, p) = store.loadCredentials(), Date().timeIntervalSince(lastAutoLoginDate) > 15.0 {
+                lastAutoLoginDate = Date()
+                fillBlock = """
+                var setVal=function(el,v){if(!el)return;var d=Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,'value');if(d&&d.set)d.set.call(el,v);else el.value=v;el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));};
+                setTimeout(function(){
+                  var ip=findInputs(); if(!ip[0]||!ip[1]) return;
+                  setVal(ip[0],'\(jsEsc(u))'); setVal(ip[1],'\(jsEsc(p))');
+                  var cap=document.querySelector('input[name*="code" i],input[id*="code" i],input[placeholder*="验证"],#captcha,.captcha');
+                  if(cap&&cap.getBoundingClientRect){var r=cap.getBoundingClientRect(); if(r.width>10&&r.height>10) return;}
+                  var btn=document.querySelector('#index_login_btn,button[type="submit"],input[type="submit"],.login-btn,.btn-login');
+                  if(btn){try{btn.click();}catch(e){}}
+                },450);
+                """
+            }
+            let js = """
+            (function(){
+              var findInputs=function(){
+                var p=document.querySelector('#pd,input[name="password"],input[type="password"]');
+                var u=document.querySelector('#un,input[name="username"],input[name="user"],input[type="text"]');
+                return [u,p];
+              };
+              var saveNow=function(){
+                var ip=findInputs();
+                if(ip[0]&&ip[1]&&ip[0].value&&ip[1].value){
+                  try{window.webkit.messageHandlers.crBridge.postMessage('saveLogin:'+ip[0].value+'\\n'+ip[1].value);}catch(e){}
+                }
+              };
+              if(!window.__CR_LOGIN_HOOK__){
+                window.__CR_LOGIN_HOOK__=1;
+                document.addEventListener('submit',saveNow,true);
+                document.addEventListener('click',function(e){
+                  var el=e.target; for(var i=0;i<4&&el;i++,el=el.parentElement){
+                    var id=(el.id||'').toLowerCase(), tx=(el.innerText||el.value||'').trim();
+                    if(id==='index_login_btn'||el.type==='submit'||tx==='登录'||tx==='登 录'||tx==='Sign in'){saveNow();break;}
+                  }
+                },true);
+              }
+              \(fillBlock)
+            })();
+            """
+            webView.evaluateJavaScript(js, completionHandler: nil)
+        }
+
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             guard let u = webView.url, NeuWebViewRepresentable.isTrustedNeuHost(u) else { return }
             let url = u.absoluteString
+            injectAutoLoginIfNeeded(webView, url: url)
             if url.contains("bdlp_h5_fitness_test") || url.contains("tybzhtypt.neu.edu.cn") {
                 DispatchQueue.main.async {
                     self.store.lastNeuRunUrl = url
@@ -469,7 +588,14 @@ struct NeuWebViewRepresentable: UIViewRepresentable {
                   NeuWebViewRepresentable.isTrustedNeuHost(message.frameInfo.request.url),
                   let cmd = message.body as? String else { return }
             DispatchQueue.main.async {
-                if cmd.hasPrefix("realLoc:") {
+                if cmd.hasPrefix("saveLogin:") {
+                    let payload = String(cmd.dropFirst(10))
+                    let parts = payload.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false)
+                    if parts.count == 2 {
+                        self.store.saveCredentials(user: String(parts[0]), pass: String(parts[1]))
+                        self.store.showToast("已在本机 Keychain 加密记住登录")
+                    }
+                } else if cmd.hasPrefix("realLoc:") {
                     let parts = cmd.dropFirst(8).split(separator: ",")
                     if parts.count == 2, let lat = Double(parts[0]), let lng = Double(parts[1]) {
                         self.store.recordRealLocation(lat: lat, lng: lng)

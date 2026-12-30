@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         校园乐跑助手 iOS Safari 版
 // @namespace    com.yg.campusrun.ios.safari
-// @version      1.0.0
+// @version      2.1.0
 // @description  iOS Safari 专用：逆时针操场轨迹模拟定位 + 摄像头点位过滤 + 配速距离控制
 // @author       CampusRun
 // @homepageURL  https://github.com/laih1/NEU-CampusRun
@@ -152,11 +152,11 @@
     { name: '五五', ids: ['9', '10', '11', '12'], labels: ['五五北', '五五东北', '五五东南', '五五南'] }
   ];
 
-  // 固定内置东大三操场精准 WGS-84 坐标，禁止被真实定位覆盖
+  // 固定内置东大三操场卫星精校 WGS-84 坐标，禁止被真实定位覆盖
   var BUILTIN_SPOTS = [
-    { id: 'hunnan', name: '浑南田径场', lat: 41.651436, lng: 123.413828, heading: 3.00, straight: 84.39, radius: 36.80 },
-    { id: 'wuwu', name: '五五', lat: 41.762865, lng: 123.408033, heading: 3.00, straight: 88.70, radius: 43.56 },
-    { id: 'wusi', name: '五四', lat: 41.765308, lng: 123.417269, heading: 3.00, straight: 88.70, radius: 43.56 }
+    { id: 'hunnan', name: '浑南田径场', lat: 41.651258, lng: 123.413925, heading: 0.20, straight: 85.00, radius: 41.00 },
+    { id: 'wuwu', name: '五五', lat: 41.762906, lng: 123.407957, heading: 3.57, straight: 86.00, radius: 40.50 },
+    { id: 'wusi', name: '五四', lat: 41.765288, lng: 123.417234, heading: 3.72, straight: 87.50, radius: 40.80 }
   ];
 
   function loadCfg() {
@@ -208,10 +208,18 @@
   var M_PER_DEG_LAT = 111320.0;
   function mod(a, m) { var r = a % m; return r < 0 ? r + m : r; }
   function perimeter(sp) { return 2 * sp.straight + 2 * Math.PI * sp.radius; }
-  function isCurve(sp, d) {
+  function curveFactor(sp, d) {
     var t = mod(d, perimeter(sp));
-    var L = sp.straight;
-    return !((t < L && t >= 0) || (t >= L + Math.PI * sp.radius && t < 2 * L + Math.PI * sp.radius));
+    var L = sp.straight, arc = Math.PI * sp.radius;
+    if (t >= L && t < L + arc) return Math.sin(Math.PI * (t - L) / arc);
+    if (t >= 2 * L + arc) return Math.sin(Math.PI * (t - 2 * L - arc) / arc);
+    return 0;
+  }
+  function isCurve(sp, d) { return curveFactor(sp, d) > 0.15; }
+  function gaussian() {
+    var u1 = Math.max(1e-7, Math.random());
+    var u2 = Math.random();
+    return Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
   }
   function localAt(sp, d) {
     var P = perimeter(sp), t = mod(d, P), L = sp.straight, R = sp.radius, arc = Math.PI * R;
@@ -251,6 +259,12 @@
     heading: 0,
     speed: 0,
     drift: 0,
+    longDrift: 0,
+    paceWalk: 0,
+    multipathOffset: 0,
+    multipathTicksLeft: 0,
+    swayPhase: 0,
+    apexCutDepth: 0.65,
     goalReached: false,
     checkIn: false,
     realLat: 0,
@@ -324,20 +338,41 @@
   function updateCoordsAt(d, withJitter) {
     var sp = effectiveSpot();
     var posD = d + (state.startOffset || 0);
-    var loc = localAt(sp, posD);
-    var ahead = localAt(sp, posD + 1.5);
-    var nx = loc[0], ny = loc[1];
+    var longNoise = 0;
     if (withJitter) {
-      state.drift = state.drift * 0.85 + (Math.random() - 0.5) * 0.22;
-      if (state.drift > 0.45) state.drift = 0.45;
-      if (state.drift < -0.45) state.drift = -0.45;
-      var tx = ahead[0] - loc[0], ty = ahead[1] - loc[1];
-      var tl = Math.hypot(tx, ty) || 1;
-      nx += (-ty / tl) * state.drift;
-      ny += (tx / tl) * state.drift;
+      state.longDrift = Math.max(-1.05, Math.min(1.05, state.longDrift * 0.72 + gaussian() * 0.42));
+      longNoise = Math.max(-1.25, Math.min(1.25, state.longDrift + gaussian() * 0.28));
+    }
+    var renderD = posD + longNoise;
+    var loc = localAt(sp, renderD);
+    var ahead = localAt(sp, renderD + 1.2);
+    var nx = loc[0], ny = loc[1];
+    var tx = ahead[0] - loc[0], ty = ahead[1] - loc[1];
+    var tl = Math.hypot(tx, ty) || 1;
+    var normX = -ty / tl, normY = tx / tl;
+    var latOff = 0;
+    if (withJitter) {
+      state.drift = Math.max(-1.35, Math.min(1.35, state.drift * 0.86 + gaussian() * 0.34));
+      var sway = 0.26 * Math.sin(2 * Math.PI * d / 23.0 + (state.swayPhase || 0))
+        + 0.18 * Math.sin(2 * Math.PI * d / 47.0 + (state.swayPhase || 0) * 1.7);
+      var apexCut = -(state.apexCutDepth || 0.65) * curveFactor(sp, posD);
+      if (state.multipathTicksLeft > 0) {
+        state.multipathTicksLeft--;
+        if (state.multipathTicksLeft === 0) state.multipathOffset *= 0.4;
+      } else {
+        state.multipathOffset *= 0.6;
+        if (Math.random() < 0.035) {
+          state.multipathTicksLeft = 2 + Math.floor(Math.random() * 3);
+          state.multipathOffset = (Math.random() < 0.5 ? 1 : -1) * (0.9 + Math.random() * 0.9);
+        }
+      }
+      var meas = gaussian() * 0.55;
+      latOff = Math.max(-2.4, Math.min(2.4, state.drift + sway + apexCut + state.multipathOffset + meas));
+      nx += normX * latOff;
+      ny += normY * latOff;
     }
     var g1 = localToGeo(sp, nx, ny);
-    var g2 = localToGeo(sp, ahead[0], ahead[1]);
+    var g2 = localToGeo(sp, ahead[0] + normX * (latOff * 0.5), ahead[1] + normY * (latOff * 0.5));
     var lat = g1[0], lng = g1[1];
     if (state.blendActive) {
       var prog = (d - state.blendStartD) / 25.0;
@@ -351,7 +386,9 @@
     }
     state.lat = lat;
     state.lng = lng;
-    state.heading = bearing(lat, lng, g2[0], g2[1]);
+    var hdg = bearing(lat, lng, g2[0], g2[1]);
+    if (withJitter) hdg = (hdg + gaussian() * 2.6 + 360) % 360;
+    state.heading = hdg;
   }
 
   function findNearestTrackDist(lat, lng) {
@@ -430,6 +467,16 @@
     toast('已结束打卡 · 从真实位置继续跑动');
   }
 
+  function scheduleNextTick() {
+    if (state.timer) clearTimeout(state.timer);
+    if (!state.running) return;
+    var delay = (state.standby || state.checkIn) ? 1200 : (850 + Math.floor(Math.random() * 470));
+    state.timer = setTimeout(function () {
+      stepRun();
+      scheduleNextTick();
+    }, delay);
+  }
+
   function stepRun() {
     if (!state.running) return;
     var now = Date.now();
@@ -452,10 +499,14 @@
 
     var sp = effectiveSpot();
     var baseV = paceToSpeedMs() * (state.paceBias || 1.0);
-    var curveFactor = isCurve(sp, state.distance + (state.startOffset || 0)) ? 0.94 : 1.0;
+    var cf = curveFactor(sp, state.distance + (state.startOffset || 0));
+    var curveMult = 1 - 0.055 * cf;
     var cyc = 2 * Math.PI * state.distance / (state.paceWaveLen || 260) + (state.pacePhase || 0);
-    var wave = 1 + 0.06 * Math.sin(cyc) + (Math.random() - 0.5) * 0.05;
-    var v = baseV * curveFactor * wave;
+    var wave = 1 + 0.075 * Math.sin(cyc) + 0.032 * Math.sin(2.4 * cyc + 1.1);
+    state.paceWalk = Math.max(-0.11, Math.min(0.11, state.paceWalk * 0.88 + gaussian() * 0.028));
+    var noise = 1 + (Math.random() - 0.5) * 0.07;
+    var warm = state.distance < 35 ? (0.68 + 0.32 * (state.distance / 35)) : 1.0;
+    var v = Math.max(0.55, Math.min(8.5, baseV * (wave + state.paceWalk) * noise * curveMult * warm));
     state.speed = v;
     state.distance += v * dt;
     state.elapsedMs += dt * 1000;
@@ -487,15 +538,21 @@
     state.distance = canResume ? state.savedDist : 0;
     state.elapsedMs = canResume ? state.savedElapsedMs : 0;
     if (!canResume) {
-      state.laneOffset = (Math.random() - 0.35) * 1.4;
+      state.laneOffset = (Math.random() - 0.5) * 4.0;
       state.startOffset = Math.random() * perimeter(effectiveSpot());
       state.pacePhase = Math.random() * 2 * Math.PI;
-      state.paceWaveLen = 210 + Math.random() * 120;
-      state.paceBias = 0.975 + Math.random() * 0.05;
+      state.paceWaveLen = 190 + Math.random() * 150;
+      state.paceBias = 0.97 + Math.random() * 0.06;
+      state.swayPhase = Math.random() * 2 * Math.PI;
+      state.apexCutDepth = 0.45 + Math.random() * 0.40;
     }
     // 在第一页点击仅完成设置并锁定起点待命；真正起跑必须等第二页点击开始乐跑
     state.standby = isPage1Home() ? true : (!canResume && !!cfg.webTrigger);
     state.drift = 0;
+    state.longDrift = 0;
+    state.paceWalk = 0;
+    state.multipathOffset = 0;
+    state.multipathTicksLeft = 0;
     state.lastTick = Date.now();
     // 停止已有的真实定位监听，防止 Safari 真实 GPS 混入模拟轨迹
     Object.keys(state.watchers).forEach(function (k) {
@@ -506,8 +563,7 @@
       }
     });
     updateCoordsAt(state.distance, false);
-    if (state.timer) clearInterval(state.timer);
-    state.timer = setInterval(stepRun, 1000);
+    scheduleNextTick();
     notifyWatchers();
     refreshPanel();
     if (silent) return;
@@ -834,7 +890,7 @@
     if (!document.body) return;
     if (!toastEl) {
       toastEl = document.createElement('div');
-      toastEl.style.cssText = 'position:fixed;left:50%;bottom:84px;transform:translateX(-50%);z-index:2147483646;background:#FFFFFF;color:#1F242D;border:1.5px solid #EDBA37;border-radius:999px;padding:10px 18px;font-size:13px;font-weight:700;box-shadow:0 8px 24px rgba(15,23,42,.14);pointer-events:none;white-space:nowrap;max-width:90vw;overflow:hidden;text-overflow:ellipsis;';
+      toastEl.style.cssText = 'position:fixed;left:50%;bottom:84px;transform:translateX(-50%);z-index:2147483646;background:#FFFFFF;color:#18181B;border:1.5px solid #C84B31;border-radius:999px;padding:10px 18px;font-size:13px;font-weight:700;box-shadow:0 8px 24px rgba(15,23,42,.14);pointer-events:none;white-space:nowrap;max-width:90vw;overflow:hidden;text-overflow:ellipsis;';
       document.body.appendChild(toastEl);
     }
     toastEl.textContent = msg;
@@ -864,30 +920,30 @@
     if (st) {
       if (!state.running) {
         st.textContent = state.savedDist > 0.5 ? ('已停 · ' + (state.savedDist / 1000).toFixed(2) + ' km') : '未启动';
-        st.style.background = '#F2F5F8';
-        st.style.color = '#7A8494';
+        st.style.background = '#EFECE6';
+        st.style.color = '#66625B';
       } else if (state.standby) {
         st.textContent = state.distance > 0.5 ? ('已暂停 · ' + (state.distance / 1000).toFixed(2) + ' km') : '待命中 · 起点';
-        st.style.background = '#E0F9F8';
-        st.style.color = '#0D7A76';
+        st.style.background = '#ECF5F0';
+        st.style.color = '#2A6F4E';
       } else {
         st.textContent = '跑动中 · ' + (state.distance / 1000).toFixed(2) + ' km';
-        st.style.background = '#FFF5D6';
-        st.style.color = '#9A7209';
+        st.style.background = '#FBF0EC';
+        st.style.color = '#C84B31';
       }
     }
     if (btn) {
       if (state.running && !state.standby) {
         btn.textContent = '暂停模拟';
-        btn.style.background = '#FE4A49';
+        btn.style.background = '#C93B3B';
         btn.style.color = '#FFFFFF';
       } else if (state.running && state.standby) {
         btn.textContent = isPage1Home() ? '已完成设置 · 去点网页开始乐跑' : (state.distance > 0.5 ? '继续跑动' : '立即起跑');
-        btn.style.background = '#4AD7D1';
+        btn.style.background = '#2A6F4E';
         btn.style.color = '#FFFFFF';
       } else {
         btn.textContent = isPage1Home() ? '完成设置并锁位' : (state.savedDist > 0.5 ? '继续乐跑' : '开始乐跑');
-        btn.style.background = '#EDBA37';
+        btn.style.background = '#C84B31';
         btn.style.color = '#FFFFFF';
       }
     }
@@ -902,9 +958,9 @@
         var pb = preBtns[pi];
         var activePre = parseInt(pb.getAttribute('data-m'), 10) === cfg.paceMin
           && parseInt(pb.getAttribute('data-s'), 10) === cfg.paceSec;
-        pb.style.background = activePre ? '#FFF5D6' : '#F5F7FA';
-        pb.style.color = activePre ? '#9A7209' : '#1F242D';
-        pb.style.borderColor = activePre ? '#EDBA37' : '#E6EAEF';
+        pb.style.background = activePre ? '#FBF0EC' : '#EFECE6';
+        pb.style.color = activePre ? '#9F3520' : '#18181B';
+        pb.style.borderColor = activePre ? '#C84B31' : '#DDD8CE';
         pb.style.fontWeight = activePre ? '700' : '600';
       }
     }
@@ -925,50 +981,50 @@
       if (mst) {
         if (state.checkIn) {
           mst.textContent = '真实定位打卡中 · 扫完点结束';
-          mst.style.color = '#FE4A49';
+          mst.style.color = '#C93B3B';
         } else if (state.goalReached) {
           mst.textContent = '已达标 · 已锁定在终点位置';
-          mst.style.color = '#B47B00';
+          mst.style.color = '#C84B31';
         } else if (state.running && !state.standby) {
           var pSec = state.speed > 0.2 ? Math.round(1000 / state.speed) : (cfg.paceMin * 60 + cfg.paceSec);
           var pm = Math.floor(pSec / 60), ps = pSec % 60;
           mst.textContent = '跑动中 · ' + pm + "'" + (ps < 10 ? '0' : '') + ps + '"/km';
-          mst.style.color = '#B47B00';
+          mst.style.color = '#C84B31';
         } else if (state.running && state.standby) {
           mst.textContent = state.distance > 0.5
             ? ('已暂停 · ' + (state.distance / 1000).toFixed(2) + ' km')
             : '待命 · 点网页开始乐跑';
-          mst.style.color = '#0E7490';
+          mst.style.color = '#2A6F4E';
         } else {
           mst.textContent = state.savedDist > 0.5
             ? ('已停 · ' + (state.savedDist / 1000).toFixed(2) + ' km')
             : '未启动模拟';
-          mst.style.color = '#1F242D';
+          mst.style.color = '#18181B';
         }
       }
       if (mck) {
         if (state.checkIn) {
           mck.textContent = '结束打卡';
-          mck.style.background = '#FE4A49';
+          mck.style.background = '#C93B3B';
           mck.style.color = '#FFFFFF';
         } else {
           mck.textContent = '扫脸打卡';
-          mck.style.background = 'rgba(230,250,249,0.96)';
-          mck.style.color = '#0E7490';
+          mck.style.background = 'rgba(236,245,240,0.96)';
+          mck.style.color = '#2A6F4E';
         }
       }
       if (mgo) {
         if (state.running && !state.standby) {
           mgo.textContent = '暂停模拟';
-          mgo.style.background = '#FE4A49';
+          mgo.style.background = '#C93B3B';
           mgo.style.color = '#FFFFFF';
         } else if ((state.running && state.standby && state.distance > 0.5) || (!state.running && state.savedDist > 0.5)) {
           mgo.textContent = '继续跑动';
-          mgo.style.background = '#4AD7D1';
+          mgo.style.background = '#2A6F4E';
           mgo.style.color = '#FFFFFF';
         } else {
           mgo.textContent = '立即开跑';
-          mgo.style.background = '#EDBA37';
+          mgo.style.background = '#C84B31';
           mgo.style.color = '#FFFFFF';
         }
       }
@@ -994,10 +1050,10 @@
       return;
     }
 
-    // 悬浮控制球
+    // 悬浮控制球（Track Clay 陶红渐变）
     var fab = document.createElement('div');
     fab.id = 'cr-ios-fab';
-    fab.style.cssText = 'position:fixed;right:14px;bottom:110px;width:52px;height:52px;border-radius:26px;z-index:2147483645;background:linear-gradient(135deg,#EDBA37,#4AD7D1);box-shadow:0 6px 20px rgba(237,186,55,.45);display:flex;align-items:center;justify-content:center;cursor:pointer;touch-action:none;user-select:none;';
+    fab.style.cssText = 'position:fixed;right:14px;bottom:110px;width:52px;height:52px;border-radius:26px;z-index:2147483645;background:linear-gradient(135deg,#C84B31,#9F3520);box-shadow:0 6px 20px rgba(200,75,49,.38);display:flex;align-items:center;justify-content:center;cursor:pointer;touch-action:none;user-select:none;';
     fab.innerHTML = '<svg width="28" height="28" viewBox="0 0 24 24" fill="none"><rect x="3" y="5" width="18" height="6" rx="3" stroke="#fff" stroke-width="2"/><circle cx="15" cy="8" r="2" fill="#fff"/><rect x="3" y="13" width="18" height="6" rx="3" stroke="#fff" stroke-width="2"/><circle cx="9" cy="16" r="2" fill="#fff"/></svg>';
     document.body.appendChild(fab);
 
@@ -1045,10 +1101,10 @@
       refreshPanel();
     });
 
-    // 控制面板
+    // 控制面板（Track Clay 暖米灰 + 陶红）
     panelEl = document.createElement('div');
     panelEl.id = 'cr-ios-panel';
-    panelEl.style.cssText = 'display:none;position:fixed;left:10px;right:10px;bottom:14px;max-height:78vh;overflow-y:auto;z-index:2147483646;background:#FFFFFF;color:#1F242D;border:1.5px solid #E6EAEF;border-radius:22px;padding:16px;font-family:-apple-system,BlinkMacSystemFont,sans-serif;box-shadow:0 16px 48px rgba(15,23,42,.18);font-size:14px;';
+    panelEl.style.cssText = 'display:none;position:fixed;left:10px;right:10px;bottom:14px;max-height:78vh;overflow-y:auto;z-index:2147483646;background:#F6F5F1;color:#18181B;border:1.5px solid #DDD8CE;border-radius:22px;padding:16px;font-family:-apple-system,BlinkMacSystemFont,sans-serif;box-shadow:0 16px 48px rgba(24,24,27,.18);font-size:14px;';
 
     var spotOpts = BUILTIN_SPOTS.map(function (s) {
       return '<option value="' + s.id + '"' + (s.id === cfg.activeSpotId ? ' selected' : '') + '>' + s.name + '</option>';
@@ -1057,79 +1113,79 @@
     var zoneHtml = ZONES.map(function (z) {
       var chips = z.ids.map(function (id, idx) {
         var on = cfg.rfExclude.indexOf(id) >= 0;
-        return '<button data-cam="' + id + '" data-zone="' + z.name + '" style="margin:4px 6px 0 0;padding:6px 10px;border-radius:10px;border:1px solid ' + (on ? '#FE4A49' : '#E6EAEF') + ';background:' + (on ? '#FE4A49' : '#F5F7FA') + ';color:' + (on ? '#FFFFFF' : '#1F242D') + ';font-size:12px;font-weight:600;">' + id + '号 ' + z.labels[idx] + '</button>';
+        return '<button data-cam="' + id + '" data-zone="' + z.name + '" style="margin:4px 6px 0 0;padding:6px 10px;border-radius:10px;border:1px solid ' + (on ? '#E8A8A8' : '#DDD8CE') + ';background:' + (on ? '#FCEFEF' : '#EFECE6') + ';color:' + (on ? '#C93B3B' : '#18181B') + ';font-size:12px;font-weight:600;">' + id + '号 ' + z.labels[idx] + '</button>';
       }).join('');
-      return '<div style="margin-top:8px;"><div style="font-size:12px;color:#7A8494;margin-bottom:4px;">' + z.name + '跑区</div><div>' + chips + '</div></div>';
+      return '<div style="margin-top:8px;"><div style="font-size:12px;color:#66625B;margin-bottom:4px;">' + z.name + '跑区</div><div>' + chips + '</div></div>';
     }).join('');
 
     panelEl.innerHTML =
       '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">' +
         '<span id="cr-st" style="padding:4px 10px;border-radius:999px;font-size:12px;font-weight:700;">未启动</span>' +
-        '<button id="cr-close" style="background:#F2F5F8;color:#1F242D;border:1px solid #E6EAEF;border-radius:999px;padding:5px 12px;font-size:12px;font-weight:600;">收起</button>' +
+        '<button id="cr-close" style="background:#FFFFFF;color:#18181B;border:1px solid #DDD8CE;border-radius:999px;padding:5px 12px;font-size:12px;font-weight:600;">收起</button>' +
       '</div>' +
 
-      '<div style="background:#FFFFFF;border:1.5px solid #4AD7D1;border-radius:16px;padding:12px;margin-bottom:10px;">' +
-        '<div style="font-weight:700;margin-bottom:8px;color:#1F242D;">操场位置</div>' +
-        '<select id="cr-spot" style="width:100%;background:#F5F7FA;color:#1F242D;border:1px solid #E6EAEF;border-radius:10px;padding:9px;font-size:14px;font-weight:600;">' + spotOpts + '</select>' +
+      '<div style="background:#FFFFFF;border:1px solid #DDD8CE;border-radius:16px;padding:12px;margin-bottom:10px;">' +
+        '<div style="font-weight:700;margin-bottom:8px;color:#18181B;">操场位置</div>' +
+        '<select id="cr-spot" style="width:100%;background:#EFECE6;color:#18181B;border:1px solid #DDD8CE;border-radius:10px;padding:9px;font-size:14px;font-weight:600;">' + spotOpts + '</select>' +
       '</div>' +
 
-      '<div style="background:#FFFFFF;border:1.5px solid #EDBA37;border-radius:16px;padding:12px;margin-bottom:10px;">' +
-        '<div style="font-weight:700;margin-bottom:8px;color:#1F242D;">跑步设置</div>' +
+      '<div style="background:#FFFFFF;border:1px solid #DDD8CE;border-radius:16px;padding:12px;margin-bottom:10px;">' +
+        '<div style="font-weight:700;margin-bottom:8px;color:#18181B;">跑步设置</div>' +
         '<div style="display:flex;gap:6px;margin-bottom:8px;">' +
-          '<button class="cr-pre" data-m="7" data-s="30" style="flex:1;background:#F5F7FA;color:#1F242D;border:1px solid #E6EAEF;border-radius:999px;padding:6px 0;font-size:12px;font-weight:600;">慢跑 7\'30"</button>' +
-          '<button class="cr-pre" data-m="6" data-s="20" style="flex:1;background:#F5F7FA;color:#1F242D;border:1px solid #E6EAEF;border-radius:999px;padding:6px 0;font-size:12px;font-weight:600;">正常 6\'20"</button>' +
-          '<button class="cr-pre" data-m="5" data-s="15" style="flex:1;background:#F5F7FA;color:#1F242D;border:1px solid #E6EAEF;border-radius:999px;padding:6px 0;font-size:12px;font-weight:600;">快跑 5\'15"</button>' +
+          '<button class="cr-pre" data-m="7" data-s="30" style="flex:1;background:#EFECE6;color:#18181B;border:1px solid #DDD8CE;border-radius:999px;padding:6px 0;font-size:12px;font-weight:600;">慢跑 7\'30"</button>' +
+          '<button class="cr-pre" data-m="6" data-s="20" style="flex:1;background:#EFECE6;color:#18181B;border:1px solid #DDD8CE;border-radius:999px;padding:6px 0;font-size:12px;font-weight:600;">正常 6\'20"</button>' +
+          '<button class="cr-pre" data-m="5" data-s="15" style="flex:1;background:#EFECE6;color:#18181B;border:1px solid #DDD8CE;border-radius:999px;padding:6px 0;font-size:12px;font-weight:600;">快跑 5\'15"</button>' +
         '</div>' +
         '<div style="display:flex;gap:8px;align-items:center;">' +
-          '<span style="color:#7A8494;font-size:12px;">配速</span>' +
-          '<input id="cr-pmin" type="number" value="' + cfg.paceMin + '" style="width:52px;background:#F5F7FA;color:#1F242D;border:1px solid #E6EAEF;border-radius:8px;padding:6px;text-align:center;font-weight:700;"/>' +
-          '<span style="color:#7A8494;font-size:12px;">分</span>' +
-          '<input id="cr-psec" type="number" value="' + cfg.paceSec + '" style="width:52px;background:#F5F7FA;color:#1F242D;border:1px solid #E6EAEF;border-radius:8px;padding:6px;text-align:center;font-weight:700;"/>' +
-          '<span style="color:#7A8494;font-size:12px;">秒</span>' +
-          '<span style="color:#7A8494;font-size:12px;margin-left:auto;">距离</span>' +
-          '<input id="cr-dist" type="number" step="0.1" value="' + cfg.distKm + '" style="width:62px;background:#F5F7FA;color:#1F242D;border:1px solid #E6EAEF;border-radius:8px;padding:6px;text-align:center;font-weight:700;"/>' +
-          '<span style="color:#7A8494;font-size:12px;">km</span>' +
+          '<span style="color:#66625B;font-size:12px;">配速</span>' +
+          '<input id="cr-pmin" type="number" value="' + cfg.paceMin + '" style="width:52px;background:#EFECE6;color:#18181B;border:1px solid #DDD8CE;border-radius:8px;padding:6px;text-align:center;font-weight:700;"/>' +
+          '<span style="color:#66625B;font-size:12px;">分</span>' +
+          '<input id="cr-psec" type="number" value="' + cfg.paceSec + '" style="width:52px;background:#EFECE6;color:#18181B;border:1px solid #DDD8CE;border-radius:8px;padding:6px;text-align:center;font-weight:700;"/>' +
+          '<span style="color:#66625B;font-size:12px;">秒</span>' +
+          '<span style="color:#66625B;font-size:12px;margin-left:auto;">距离</span>' +
+          '<input id="cr-dist" type="number" step="0.1" value="' + cfg.distKm + '" style="width:62px;background:#EFECE6;color:#18181B;border:1px solid #DDD8CE;border-radius:8px;padding:6px;text-align:center;font-weight:700;"/>' +
+          '<span style="color:#66625B;font-size:12px;">km</span>' +
         '</div>' +
-        '<div id="cr-est" style="margin-top:8px;font-size:12px;color:#0D7A76;font-weight:700;"></div>' +
-        '<label style="display:flex;align-items:center;gap:8px;margin-top:10px;font-size:13px;color:#1F242D;">' +
+        '<div id="cr-est" style="margin-top:8px;font-size:12px;color:#9F3520;font-weight:700;"></div>' +
+        '<label style="display:flex;align-items:center;gap:8px;margin-top:10px;font-size:13px;color:#18181B;">' +
           '<input id="cr-wt" type="checkbox"' + (cfg.webTrigger ? ' checked' : '') + '/> 网页开始乐跑作为起跑触发' +
         '</label>' +
       '</div>' +
 
-      '<div style="background:#FFFFFF;border:1.5px solid #E6EAEF;border-radius:16px;padding:12px;margin-bottom:12px;">' +
-        '<div style="font-weight:700;color:#1F242D;">点位过滤 · 点击屏蔽故障摄像头</div>' +
+      '<div style="background:#FFFFFF;border:1px solid #DDD8CE;border-radius:16px;padding:12px;margin-bottom:12px;">' +
+        '<div style="font-weight:700;color:#18181B;">点位过滤 · 点击屏蔽故障摄像头</div>' +
         zoneHtml +
       '</div>' +
 
       '<div style="display:flex;gap:8px;">' +
-        '<button id="cr-go" style="flex:1;padding:13px;border:none;border-radius:999px;font-size:15px;font-weight:700;background:#EDBA37;color:#FFFFFF;">开始乐跑</button>' +
-        '<button id="cr-add500" style="padding:13px 16px;border:1.5px solid #4AD7D1;border-radius:999px;font-size:14px;font-weight:700;background:#FFFFFF;color:#0D7A76;white-space:nowrap;">+500m</button>' +
+        '<button id="cr-go" style="flex:1;padding:13px;border:none;border-radius:999px;font-size:15px;font-weight:700;background:#C84B31;color:#FFFFFF;">开始乐跑</button>' +
+        '<button id="cr-add500" style="padding:13px 16px;border:1px solid #DDD8CE;border-radius:999px;font-size:14px;font-weight:700;background:#FFFFFF;color:#18181B;white-space:nowrap;">+500m</button>' +
       '</div>';
 
     document.body.appendChild(panelEl);
 
-    // 第二页精简透明悬浮窗（暖阳琥珀配色）
+    // 第二页精简透明悬浮窗（Track Clay 陶红配色）
     miniEl = document.createElement('div');
     miniEl.id = 'cr-ios-mini';
-    miniEl.style.cssText = 'display:none;position:fixed;left:12px;top:170px;width:192px;z-index:2147483646;background:transparent;border:1.5px solid rgba(237,186,55,0.75);border-radius:18px;padding:10px;font-family:-apple-system,BlinkMacSystemFont,sans-serif;box-sizing:border-box;';
+    miniEl.style.cssText = 'display:none;position:fixed;left:12px;top:170px;width:192px;z-index:2147483646;background:transparent;border:1.5px solid rgba(200,75,49,0.72);border-radius:18px;padding:10px;font-family:-apple-system,BlinkMacSystemFont,sans-serif;box-sizing:border-box;';
     miniEl.innerHTML =
-      '<div style="background:rgba(255,255,255,0.94);border-radius:12px;padding:7px 10px;margin-bottom:6px;box-shadow:0 2px 8px rgba(0,0,0,.08);">' +
+      '<div style="background:rgba(255,255,255,0.95);border-radius:12px;padding:7px 10px;margin-bottom:6px;box-shadow:0 2px 8px rgba(0,0,0,.08);">' +
         '<div style="display:flex;justify-content:space-between;align-items:center;font-size:11.5px;font-weight:700;margin-bottom:5px;">' +
-          '<span id="cr-m-km" style="color:#1F242D;">0.00 / 2.00 km</span>' +
-          '<span id="cr-m-pct" style="color:#0E7490;">0%</span>' +
+          '<span id="cr-m-km" style="color:#18181B;">0.00 / 2.00 km</span>' +
+          '<span id="cr-m-pct" style="color:#C84B31;">0%</span>' +
         '</div>' +
-        '<div style="height:5px;border-radius:999px;background:#EDF0F3;overflow:hidden;">' +
-          '<div id="cr-m-bar" style="height:100%;width:0%;border-radius:999px;background:linear-gradient(90deg,#EDBA37,#4AD7D1);transition:width .25s;"></div>' +
+        '<div style="height:5px;border-radius:999px;background:#EFECE6;overflow:hidden;">' +
+          '<div id="cr-m-bar" style="height:100%;width:0%;border-radius:999px;background:linear-gradient(90deg,#C84B31,#9F3520);transition:width .25s;"></div>' +
         '</div>' +
       '</div>' +
-      '<div id="cr-m-st" style="background:rgba(255,255,255,0.92);color:#1F242D;border-radius:999px;padding:5px 10px;font-size:12px;font-weight:700;text-align:center;margin-bottom:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-shadow:0 2px 8px rgba(0,0,0,.08);">待命 · 点网页开始乐跑</div>' +
-      '<button id="cr-m-go" style="width:100%;height:36px;border:none;border-radius:999px;font-size:13px;font-weight:700;background:#EDBA37;color:#FFFFFF;">立即开跑</button>' +
-      '<button id="cr-m-add500" style="width:100%;height:34px;margin-top:6px;border:none;border-radius:999px;font-size:13px;font-weight:700;background:#4AD7D1;color:#FFFFFF;">+500m</button>' +
-      '<button id="cr-m-checkin" style="width:100%;height:34px;margin-top:6px;border:1px solid #4AD7D1;border-radius:999px;font-size:13px;font-weight:700;background:rgba(230,250,249,0.96);color:#0E7490;">扫脸打卡</button>' +
+      '<div id="cr-m-st" style="background:rgba(255,255,255,0.94);color:#18181B;border-radius:999px;padding:5px 10px;font-size:12px;font-weight:700;text-align:center;margin-bottom:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-shadow:0 2px 8px rgba(0,0,0,.08);">待命 · 点网页开始乐跑</div>' +
+      '<button id="cr-m-go" style="width:100%;height:36px;border:none;border-radius:999px;font-size:13px;font-weight:700;background:#C84B31;color:#FFFFFF;">立即开跑</button>' +
+      '<button id="cr-m-add500" style="width:100%;height:34px;margin-top:6px;border:1px solid #DDD8CE;border-radius:999px;font-size:13px;font-weight:700;background:rgba(255,255,255,0.95);color:#18181B;">+500m</button>' +
+      '<button id="cr-m-checkin" style="width:100%;height:34px;margin-top:6px;border:1px solid #2A6F4E;border-radius:999px;font-size:13px;font-weight:700;background:rgba(236,245,240,0.96);color:#2A6F4E;">扫脸打卡</button>' +
       '<div style="display:flex;gap:5px;margin-top:6px;">' +
-        '<button id="cr-m-stop" style="flex:1;height:32px;border:1px solid #FFE5E5;border-radius:999px;font-size:12px;font-weight:700;background:rgba(255,255,255,0.92);color:#FE4A49;">停止</button>' +
-        '<button id="cr-m-ref" style="flex:1;height:32px;border:1px solid #E6EAEF;border-radius:999px;font-size:12px;font-weight:600;background:rgba(255,255,255,0.92);color:#1F242D;">刷新</button>' +
-        '<button id="cr-m-close" style="flex:1;height:32px;border:1px solid #E6EAEF;border-radius:999px;font-size:12px;font-weight:600;background:rgba(255,255,255,0.92);color:#1F242D;">收起</button>' +
+        '<button id="cr-m-stop" style="flex:1;height:32px;border:1px solid #E8A8A8;border-radius:999px;font-size:12px;font-weight:700;background:rgba(255,255,255,0.94);color:#C93B3B;">停止</button>' +
+        '<button id="cr-m-ref" style="flex:1;height:32px;border:1px solid #DDD8CE;border-radius:999px;font-size:12px;font-weight:600;background:rgba(255,255,255,0.94);color:#18181B;">刷新</button>' +
+        '<button id="cr-m-close" style="flex:1;height:32px;border:1px solid #DDD8CE;border-radius:999px;font-size:12px;font-weight:600;background:rgba(255,255,255,0.94);color:#18181B;">收起</button>' +
       '</div>';
     document.body.appendChild(miniEl);
 

@@ -1,23 +1,29 @@
 package com.yg.campusrun;
 
 /**
- * 标准 400m 田径场（体育场形：两条直道 + 两个半圆弯道）的地理轨迹模型。
+ * 田径场地理轨迹模型（支持参数化标准体育场 + 闭合路径点多边形弧长插值）。
  *
- * 局部坐标系：x 沿直道方向（heading），y 垂直直道向左。
- * 距离 d = 0 位于第一条直道起点 (-L/2, -R)，逆时针（右手侧）绕行。
+ * 局部坐标系：x 沿直道方向（heading），y 垂直直道向右（h=0 时 x=正北, y=正东）。
+ * 距离 d = 0 位于第一条直道起点 (-L/2, +R)，在地图上逆时针绕行。
  */
 public class TrackPath {
 
-    public double centerLat = 39.9042;
-    public double centerLng = 116.4074;
+    public double centerLat = 41.651258;
+    public double centerLng = 123.413925;
     /** 直道方向方位角，正北为 0，顺时针为正（度）。 */
-    public double headingDeg = 0;
-    /** 直道长度（米）。标准 400m 跑道：84.39 */
-    public double straight = 84.39;
-    /** 弯道半径（米）。第一道内沿 36.5，跑动线约 36.8 */
-    public double radius = 36.8;
+    public double headingDeg = 0.20;
+    /** 直道长度（米）。 */
+    public double straight = 85.00;
+    /** 弯道半径（米）。 */
+    public double radius = 41.00;
 
     private static final double M_PER_DEG_LAT = 111320.0;
+
+    // 闭合路径点（局部平面米坐标，按逆时针排列，首尾闭合）
+    private double[] wpX = null;
+    private double[] wpY = null;
+    private double[] wpCum = null;
+    private double wpPerim = 0;
 
     public TrackPath() {
     }
@@ -31,24 +37,121 @@ public class TrackPath {
     }
 
     public TrackPath copy() {
-        return new TrackPath(centerLat, centerLng, headingDeg, straight, radius);
+        TrackPath p = new TrackPath(centerLat, centerLng, headingDeg, straight, radius);
+        if (wpX != null) {
+            p.wpX = wpX.clone();
+            p.wpY = wpY.clone();
+            p.wpCum = wpCum.clone();
+            p.wpPerim = wpPerim;
+        }
+        return p;
+    }
+
+    /**
+     * 使用外部 WGS-84 闭合路径点（逆时针）初始化高精度跑道闭环。
+     * 点数 >= 4 时生效；同时自动计算中心点以便地图预览与缩放。
+     */
+    public void setWaypointsGeo(double[][] latLngs) {
+        if (latLngs == null || latLngs.length < 4) {
+            wpX = null;
+            wpY = null;
+            wpCum = null;
+            wpPerim = 0;
+            return;
+        }
+        int n = latLngs.length;
+        double sumLat = 0, sumLng = 0;
+        for (int i = 0; i < n; i++) {
+            sumLat += latLngs[i][0];
+            sumLng += latLngs[i][1];
+        }
+        centerLat = sumLat / n;
+        centerLng = sumLng / n;
+        headingDeg = 0.0;
+
+        double[] xs = new double[n + 1];
+        double[] ys = new double[n + 1];
+        for (int i = 0; i < n; i++) {
+            double[] l = geoToLocal(latLngs[i][0], latLngs[i][1]);
+            xs[i] = l[0];
+            ys[i] = l[1];
+        }
+        xs[n] = xs[0];
+        ys[n] = ys[0];
+        setWaypointsLocal(xs, ys);
+    }
+
+    /**
+     * 将当前参数化跑道按 N 段采样为闭合路径点（含平滑圆弧），统一走弧长参数化。
+     */
+    public void bakeToWaypoints(int segments) {
+        int n = Math.max(32, segments);
+        double P = parametricPerimeter();
+        double[] xs = new double[n + 1];
+        double[] ys = new double[n + 1];
+        double[] tmp = new double[2];
+        for (int i = 0; i < n; i++) {
+            parametricLocalAt(P * i / n, tmp);
+            xs[i] = tmp[0];
+            ys[i] = tmp[1];
+        }
+        xs[n] = xs[0];
+        ys[n] = ys[0];
+        setWaypointsLocal(xs, ys);
+    }
+
+    private void setWaypointsLocal(double[] xs, double[] ys) {
+        int m = xs.length;
+        double[] cum = new double[m];
+        cum[0] = 0;
+        for (int i = 1; i < m; i++) {
+            cum[i] = cum[i - 1] + Math.hypot(xs[i] - xs[i - 1], ys[i] - ys[i - 1]);
+        }
+        if (cum[m - 1] < 20.0) return;
+        wpX = xs;
+        wpY = ys;
+        wpCum = cum;
+        wpPerim = cum[m - 1];
+    }
+
+    public boolean hasWaypoints() {
+        return wpX != null && wpCum != null && wpPerim > 20.0;
+    }
+
+    private double parametricPerimeter() {
+        return 2.0 * straight + 2.0 * Math.PI * radius;
     }
 
     /** 一圈周长（米）。 */
     public double perimeter() {
-        return 2.0 * straight + 2.0 * Math.PI * radius;
+        return hasWaypoints() ? wpPerim : parametricPerimeter();
     }
 
     /** 是否位于弯道段（用于弯道降速）。 */
     public boolean isCurve(double d) {
-        double t = mod(d, perimeter());
-        double L = straight;
-        return !((t < L && t >= 0) || (t >= L + Math.PI * radius && t < 2 * L + Math.PI * radius));
+        return curveFactor(d) > 0.15;
     }
 
-    /** 局部平面坐标（米）写入 out[0]=x out[1]=y。 */
-    public void localAt(double d, double[] out) {
-        double P = perimeter();
+    /**
+     * 弯道进度因子 [0, 1]：直道为 0，弯心（弯道中点）为 1，平滑过渡。
+     * 用于模拟真人弯道降速和弯心切内道习惯。
+     */
+    public double curveFactor(double d) {
+        double P = parametricPerimeter();
+        double t = mod(d, P);
+        double L = straight;
+        double arc = Math.PI * radius;
+        if (t >= L && t < L + arc) {
+            return Math.sin(Math.PI * (t - L) / arc);
+        }
+        if (t >= 2 * L + arc) {
+            return Math.sin(Math.PI * (t - 2 * L - arc) / arc);
+        }
+        return 0.0;
+    }
+
+    private void parametricLocalAt(double d, double[] out) {
+        double P = parametricPerimeter();
         double t = mod(d, P);
         double L = straight, R = radius;
         double arc = Math.PI * R;
@@ -68,6 +171,25 @@ public class TrackPath {
             out[0] = -L / 2.0 - R * Math.sin(a);
             out[1] = -R * Math.cos(a);
         }
+    }
+
+    /** 局部平面坐标（米）写入 out[0]=x out[1]=y。 */
+    public void localAt(double d, double[] out) {
+        if (!hasWaypoints()) {
+            parametricLocalAt(d, out);
+            return;
+        }
+        double t = mod(d, wpPerim);
+        int lo = 0, hi = wpCum.length - 1;
+        while (lo + 1 < hi) {
+            int mid = (lo + hi) >>> 1;
+            if (wpCum[mid] <= t) lo = mid;
+            else hi = mid;
+        }
+        double seg = wpCum[lo + 1] - wpCum[lo];
+        double f = seg > 1e-6 ? (t - wpCum[lo]) / seg : 0.0;
+        out[0] = wpX[lo] + (wpX[lo + 1] - wpX[lo]) * f;
+        out[1] = wpY[lo] + (wpY[lo + 1] - wpY[lo]) * f;
     }
 
     /** 距离 d 处的经纬度写入 out[0]=lat out[1]=lng。 */
@@ -122,7 +244,7 @@ public class TrackPath {
         return best;
     }
 
-    /** 局部坐标到最近跑道线的横向偏差（米，正为左侧/外侧）。 */
+    /** 局部坐标到最近跑道线的横向偏差（米，正为外侧）。 */
     public double lateralOffset(double x, double y) {
         double best = Double.MAX_VALUE, sign = 0;
         double P = perimeter();
@@ -136,7 +258,6 @@ public class TrackPath {
             double dd = dx * dx + dy * dy;
             if (dd < best) {
                 best = dd;
-                // 法向：跑道切线逆时针旋转 90°
                 localAt(d + 0.5, q2);
                 double tx = q2[0] - q[0], ty = q2[1] - q[1];
                 double nx = -ty, ny = tx;

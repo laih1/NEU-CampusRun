@@ -1,0 +1,10 @@
+{
+  "versionCode": 3,
+  "versionName": "2.1",
+  "releaseNotes": "1. 全新 Track Clay（暖米灰 + 塑胶跑道陶红）极简界面与单行精简底部操作栏\n2. 卫星图精校东大三大操场（浑南/五五/五四）闭环跑道轨迹，360° 精准贴合跑道\n3. 多层次拟真 GPS 轨迹建模（横向游走 + 纵向测距抖动 + 弯心切内道 + 偶发多径漂移 + 动态采样间隔）\n4. 支持自动检查更新（应用内直接下载安装 + 浏览器/国内镜像双通道）\n5. 本机密钥库加密「记住登录」与 WebView 会话保活，登录一次即可记住",
+  "apkUrl": "https://github.com/laih1/NEU-CampusRun/releases/download/v2.1/CampusRun-v2.1.apk",
+  "mirrorApkUrl": "https://ghfast.top/https://github.com/laih1/NEU-CampusRun/releases/download/v2.1/CampusRun-v2.1.apk",
+  "releasePageUrl": "https://github.com/laih1/NEU-CampusRun/releases/tag/v2.1",
+  "iosScriptVersion": "2.1.0",
+  "iosScriptUrl": "https://raw.githubusercontent.com/laih1/NEU-CampusRun/main/ios/safari/CampusRun-iOS.user.js"
+}

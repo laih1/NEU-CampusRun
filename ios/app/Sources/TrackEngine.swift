@@ -2,6 +2,7 @@ import Foundation
 import Combine
 import UIKit
 import UserNotifications
+import Security
 
 struct PlaygroundSpot: Identifiable, Codable, Equatable {
     var id: String = UUID().uuidString
@@ -17,9 +18,9 @@ struct PlaygroundSpot: Identifiable, Codable, Equatable {
     }
 
     static let builtinNeu: [PlaygroundSpot] = [
-        PlaygroundSpot(id: "neu-hunnan", name: "浑南田径场", lat: 41.651436, lng: 123.413828, heading: 3.00, straight: 84.39, radius: 36.80),
-        PlaygroundSpot(id: "neu-wuwu", name: "五五", lat: 41.762865, lng: 123.408033, heading: 3.00, straight: 88.70, radius: 43.56),
-        PlaygroundSpot(id: "neu-wusi", name: "五四", lat: 41.765308, lng: 123.417269, heading: 3.00, straight: 88.70, radius: 43.56)
+        PlaygroundSpot(id: "neu-hunnan", name: "浑南田径场", lat: 41.651258, lng: 123.413925, heading: 0.20, straight: 85.00, radius: 41.00),
+        PlaygroundSpot(id: "neu-wuwu", name: "五五", lat: 41.762906, lng: 123.407957, heading: 3.57, straight: 86.00, radius: 40.50),
+        PlaygroundSpot(id: "neu-wusi", name: "五四", lat: 41.765288, lng: 123.417234, heading: 3.72, straight: 87.50, radius: 40.80)
     ]
 }
 
@@ -44,11 +45,27 @@ enum TrackMath {
         return r < 0 ? r + m : r
     }
 
-    static func isCurve(spot: PlaygroundSpot, d: Double) -> Bool {
+    static func curveFactor(spot: PlaygroundSpot, d: Double) -> Double {
         let t = mod(d, spot.perimeter)
         let L = spot.straight
         let arc = .pi * spot.radius
-        return !((t >= 0 && t < L) || (t >= L + arc && t < 2 * L + arc))
+        if t >= L && t < L + arc {
+            return sin(.pi * (t - L) / arc)
+        }
+        if t >= 2 * L + arc {
+            return sin(.pi * (t - 2 * L - arc) / arc)
+        }
+        return 0.0
+    }
+
+    static func isCurve(spot: PlaygroundSpot, d: Double) -> Bool {
+        curveFactor(spot: spot, d: d) > 0.15
+    }
+
+    static func gaussian() -> Double {
+        let u1 = max(1e-7, Double.random(in: 0..<1))
+        let u2 = Double.random(in: 0..<1)
+        return sqrt(-2.0 * log(u1)) * cos(2.0 * .pi * u2)
     }
 
     static func localAt(spot: PlaygroundSpot, d: Double) -> (Double, Double) {
@@ -100,7 +117,12 @@ final class RunStore: ObservableObject {
     @Published var distKm: Double = 2.0 { didSet { persist() } }
     @Published var autoJumpWeb: Bool = true { didSet { persist() } }
     @Published var webTriggerStart: Bool = true { didSet { persist() } }
+    @Published var rememberLogin: Bool = true { didSet { persist() } }
     @Published var rfExclude: Set<String> = [] { didSet { persist() } }
+    @Published var rfOff: Bool = false { didSet { persist() } }
+    @Published var availableUpdateVersion: String? = nil
+    @Published var availableUpdateNotes: String = ""
+    @Published var availableUpdateUrl: String = "https://github.com/laih1/NEU-CampusRun/releases/latest"
     @Published var lastNeuRunUrl: String = "" { didSet { persist() } }
     @Published var lastNeuRunUrlWebVpn: String = "" { didSet { persist() } }
     @Published var lastNeuRunUrlCampus: String = "" { didSet { persist() } }
@@ -114,8 +136,8 @@ final class RunStore: ObservableObject {
     @Published var savedDistanceMeters: Double = 0
     private var savedElapsedSeconds: Double = 0
     private var savedSpotId: String = ""
-    @Published var currentLat: Double = 41.651436
-    @Published var currentLng: Double = 123.413828
+    @Published var currentLat: Double = 41.651258
+    @Published var currentLng: Double = 123.413925
     @Published var currentHeading: Double = 0
     @Published var currentSpeed: Double = 0
     @Published var showBrowser: Bool = false
@@ -124,6 +146,12 @@ final class RunStore: ObservableObject {
     private var timer: Timer?
     private var lastTick: Date = Date()
     private var drift: Double = 0
+    private var longDrift: Double = 0
+    private var paceWalk: Double = 0
+    private var multipathOffset: Double = 0
+    private var multipathTicksLeft: Int = 0
+    private var swayPhase: Double = 0
+    private var apexCutDepth: Double = 0.65
     private var startOffset: Double = 0
     private var laneOffset: Double = 0
     private var pacePhase: Double = 0
@@ -184,6 +212,10 @@ final class RunStore: ObservableObject {
     }
 
     func toggleCamera(_ camId: String, in zone: CameraZone) {
+        if rfOff {
+            showToast("点位过滤已暂停，请先恢复过滤")
+            return
+        }
         if rfExclude.contains(camId) {
             rfExclude.remove(camId)
         } else {
@@ -193,6 +225,18 @@ final class RunStore: ObservableObject {
                 return
             }
             rfExclude.insert(camId)
+        }
+    }
+
+    func restoreBuiltinSpots() {
+        let existingIds = Set(spots.map { $0.id })
+        let missing = PlaygroundSpot.builtinNeu.filter { !existingIds.contains($0.id) }
+        if missing.isEmpty {
+            showToast("内置东大操场已完整")
+        } else {
+            spots.insert(contentsOf: missing, at: 0)
+            if activeSpot == nil { activeSpotId = spots.first?.id ?? "" }
+            showToast("已恢复 \(missing.count) 个内置操场")
         }
     }
 
@@ -206,24 +250,27 @@ final class RunStore: ObservableObject {
         distanceMeters = canResume ? savedDistanceMeters : 0
         elapsedSeconds = canResume ? savedElapsedSeconds : 0
         if !canResume {
-            laneOffset = Double.random(in: -0.5...0.9)
+            laneOffset = Double.random(in: -2.0...2.0)
             var eff = spot
             eff.radius += laneOffset
             startOffset = Double.random(in: 0.0..<eff.perimeter)
             pacePhase = Double.random(in: 0.0..<(2.0 * .pi))
-            paceWaveLen = Double.random(in: 210.0...330.0)
-            paceBias = Double.random(in: 0.975...1.025)
+            paceWaveLen = Double.random(in: 190.0...340.0)
+            paceBias = Double.random(in: 0.97...1.03)
+            swayPhase = Double.random(in: 0.0..<(2.0 * .pi))
+            apexCutDepth = Double.random(in: 0.45...0.85)
         }
         isStandby = !canResume && webTriggerStart
         drift = 0
+        longDrift = 0
+        paceWalk = 0
+        multipathOffset = 0
+        multipathTicksLeft = 0
         lastTick = Date()
         updateCoords(spot: spot, d: distanceMeters, withJitter: false)
         UIApplication.shared.isIdleTimerDisabled = true
 
-        timer?.invalidate()
-        timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
-            self?.step()
-        }
+        scheduleNextTick()
         if autoJumpWeb {
             showBrowser = true
         }
@@ -343,6 +390,17 @@ final class RunStore: ObservableObject {
         showToast("已结束打卡 · 从真实位置继续跑动")
     }
 
+    private func scheduleNextTick() {
+        timer?.invalidate()
+        guard isRunning else { return }
+        let delay = (isStandby || isCheckIn) ? 1.2 : Double.random(in: 0.85...1.32)
+        timer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in
+            guard let self = self, self.isRunning else { return }
+            self.step()
+            self.scheduleNextTick()
+        }
+    }
+
     private func step() {
         guard isRunning, let spot = activeSpot else { return }
         let now = Date()
@@ -362,10 +420,14 @@ final class RunStore: ObservableObject {
 
         var effSpot = spot
         effSpot.radius += laneOffset
-        let curveFactor = TrackMath.isCurve(spot: effSpot, d: distanceMeters + startOffset) ? 0.94 : 1.0
+        let cf = TrackMath.curveFactor(spot: effSpot, d: distanceMeters + startOffset)
+        let curveMult = 1.0 - 0.055 * cf
         let cyc = 2.0 * .pi * distanceMeters / paceWaveLen + pacePhase
-        let wave = 1.0 + 0.06 * sin(cyc) + Double.random(in: -0.025...0.025)
-        let v = paceSpeedMs * paceBias * curveFactor * wave
+        let wave = 1.0 + 0.075 * sin(cyc) + 0.032 * sin(2.4 * cyc + 1.1)
+        paceWalk = max(-0.11, min(0.11, paceWalk * 0.88 + TrackMath.gaussian() * 0.028))
+        let noise = 1.0 + Double.random(in: -0.035...0.035)
+        let warm = distanceMeters < 35.0 ? (0.68 + 0.32 * (distanceMeters / 35.0)) : 1.0
+        let v = max(0.55, min(8.5, paceSpeedMs * paceBias * (wave + paceWalk) * noise * curveMult * warm))
         currentSpeed = v
         distanceMeters += v * dt
         elapsedSeconds += dt
@@ -387,20 +449,44 @@ final class RunStore: ObservableObject {
         var effSpot = spot
         effSpot.radius += laneOffset
         let posD = d + startOffset
-        let loc = TrackMath.localAt(spot: effSpot, d: posD)
-        let ahead = TrackMath.localAt(spot: effSpot, d: posD + 1.5)
+        var longNoise = 0.0
+        if withJitter {
+            longDrift = max(-1.05, min(1.05, longDrift * 0.72 + TrackMath.gaussian() * 0.42))
+            longNoise = max(-1.25, min(1.25, longDrift + TrackMath.gaussian() * 0.28))
+        }
+        let renderD = posD + longNoise
+        let loc = TrackMath.localAt(spot: effSpot, d: renderD)
+        let ahead = TrackMath.localAt(spot: effSpot, d: renderD + 1.2)
         var nx = loc.0
         var ny = loc.1
+        var latOff = 0.0
+        let tx = ahead.0 - loc.0
+        let ty = ahead.1 - loc.1
+        let tl = max(0.001, hypot(tx, ty))
+        let normX = -ty / tl
+        let normY = tx / tl
         if withJitter {
-            drift = max(-0.45, min(0.45, drift * 0.85 + Double.random(in: -0.11...0.11)))
-            let tx = ahead.0 - loc.0
-            let ty = ahead.1 - loc.1
-            let tl = max(0.001, hypot(tx, ty))
-            nx += (-ty / tl) * drift
-            ny += (tx / tl) * drift
+            drift = max(-1.35, min(1.35, drift * 0.86 + TrackMath.gaussian() * 0.34))
+            let sway = 0.26 * sin(2.0 * .pi * d / 23.0 + swayPhase)
+                + 0.18 * sin(2.0 * .pi * d / 47.0 + swayPhase * 1.7)
+            let apexCut = -apexCutDepth * TrackMath.curveFactor(spot: effSpot, d: posD)
+            if multipathTicksLeft > 0 {
+                multipathTicksLeft -= 1
+                if multipathTicksLeft == 0 { multipathOffset *= 0.4 }
+            } else {
+                multipathOffset *= 0.6
+                if Double.random(in: 0..<1) < 0.035 {
+                    multipathTicksLeft = Int.random(in: 2...4)
+                    multipathOffset = (Bool.random() ? 1.0 : -1.0) * Double.random(in: 0.9...1.8)
+                }
+            }
+            let meas = TrackMath.gaussian() * 0.55
+            latOff = max(-2.4, min(2.4, drift + sway + apexCut + multipathOffset + meas))
+            nx += normX * latOff
+            ny += normY * latOff
         }
         let g1 = TrackMath.localToGeo(spot: spot, x: nx, y: ny)
-        let g2 = TrackMath.localToGeo(spot: spot, x: ahead.0, y: ahead.1)
+        let g2 = TrackMath.localToGeo(spot: spot, x: ahead.0 + normX * (latOff * 0.5), y: ahead.1 + normY * (latOff * 0.5))
         var lat = g1.0
         var lng = g1.1
         if blendActive {
@@ -415,7 +501,11 @@ final class RunStore: ObservableObject {
         }
         currentLat = lat
         currentLng = lng
-        currentHeading = TrackMath.bearing(lat1: lat, lng1: lng, lat2: g2.0, lng2: g2.1)
+        var hdg = TrackMath.bearing(lat1: lat, lng1: lng, lat2: g2.0, lng2: g2.1)
+        if withJitter {
+            hdg = (hdg + TrackMath.gaussian() * 2.6 + 360.0).truncatingRemainder(dividingBy: 360.0)
+        }
+        currentHeading = hdg
     }
 
     private func notifyGoalReached() {
@@ -431,11 +521,22 @@ final class RunStore: ObservableObject {
         loading = true
         defer { loading = false }
         if let data = ud.data(forKey: "cr_spots"),
-           let decoded = try? JSONDecoder().decode([PlaygroundSpot].self, from: data),
+           var decoded = try? JSONDecoder().decode([PlaygroundSpot].self, from: data),
            !decoded.isEmpty {
+            // 自动将旧版未校准的东大三操场坐标升级为卫星精校版
+            if !ud.bool(forKey: "cr_spots_calibrated_v2") {
+                let map = Dictionary(uniqueKeysWithValues: PlaygroundSpot.builtinNeu.map { ($0.id, $0) })
+                for i in decoded.indices {
+                    if let updated = map[decoded[i].id] {
+                        decoded[i] = updated
+                    }
+                }
+                ud.set(true, forKey: "cr_spots_calibrated_v2")
+            }
             spots = decoded
         } else {
             spots = PlaygroundSpot.builtinNeu
+            ud.set(true, forKey: "cr_spots_calibrated_v2")
         }
         activeSpotId = ud.string(forKey: "cr_active_spot") ?? (spots.first?.id ?? "")
         if ud.object(forKey: "cr_pace_min") != nil { paceMin = ud.integer(forKey: "cr_pace_min") }
@@ -443,7 +544,9 @@ final class RunStore: ObservableObject {
         if ud.object(forKey: "cr_dist_km") != nil { distKm = ud.double(forKey: "cr_dist_km") }
         if ud.object(forKey: "cr_auto_jump") != nil { autoJumpWeb = ud.bool(forKey: "cr_auto_jump") }
         if ud.object(forKey: "cr_web_trigger") != nil { webTriggerStart = ud.bool(forKey: "cr_web_trigger") }
+        if ud.object(forKey: "cr_remember_login") != nil { rememberLogin = ud.bool(forKey: "cr_remember_login") }
         if let arr = ud.stringArray(forKey: "cr_rf_exclude") { rfExclude = Set(arr) }
+        if ud.object(forKey: "cr_rf_off") != nil { rfOff = ud.bool(forKey: "cr_rf_off") }
         lastNeuRunUrl = ud.string(forKey: "cr_last_neu_url") ?? ""
         lastNeuRunUrlWebVpn = ud.string(forKey: "cr_last_neu_url_webvpn") ?? ""
         lastNeuRunUrlCampus = ud.string(forKey: "cr_last_neu_url_campus") ?? ""
@@ -460,9 +563,94 @@ final class RunStore: ObservableObject {
         ud.set(distKm, forKey: "cr_dist_km")
         ud.set(autoJumpWeb, forKey: "cr_auto_jump")
         ud.set(webTriggerStart, forKey: "cr_web_trigger")
+        ud.set(rememberLogin, forKey: "cr_remember_login")
         ud.set(Array(rfExclude), forKey: "cr_rf_exclude")
+        ud.set(rfOff, forKey: "cr_rf_off")
         ud.set(lastNeuRunUrl, forKey: "cr_last_neu_url")
         ud.set(lastNeuRunUrlWebVpn, forKey: "cr_last_neu_url_webvpn")
         ud.set(lastNeuRunUrlCampus, forKey: "cr_last_neu_url_campus")
+    }
+
+    // MARK: - Keychain 本地加密记住登录
+    private static let kcService = "com.yg.campusrun.neulogin"
+    private static let kcAccount = "neu_credentials"
+
+    func saveCredentials(user: String, pass: String) {
+        guard rememberLogin, !user.isEmpty, !pass.isEmpty else { return }
+        let payload = "\(user)\n\(pass)"
+        guard let data = payload.data(using: .utf8) else { return }
+        clearCredentials()
+        let q: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: Self.kcService,
+            kSecAttrAccount as String: Self.kcAccount,
+            kSecValueData as String: data
+        ]
+        SecItemAdd(q as CFDictionary, nil)
+    }
+
+    func loadCredentials() -> (String, String)? {
+        let q: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: Self.kcService,
+            kSecAttrAccount as String: Self.kcAccount,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne
+        ]
+        var ref: AnyObject?
+        guard SecItemCopyMatching(q as CFDictionary, &ref) == errSecSuccess,
+              let data = ref as? Data,
+              let str = String(data: data, encoding: .utf8) else { return nil }
+        let parts = str.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false)
+        guard parts.count == 2 else { return nil }
+        return (String(parts[0]), String(parts[1]))
+    }
+
+    func clearCredentials() {
+        let q: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: Self.kcService,
+            kSecAttrAccount as String: Self.kcAccount
+        ]
+        SecItemDelete(q as CFDictionary)
+    }
+
+    // MARK: - 自动检查更新
+    static let currentAppVersion = "2.1"
+
+    func checkForUpdate(silent: Bool) {
+        let urls = [
+            "https://cdn.jsdelivr.net/gh/laih1/NEU-CampusRun@main/version.json",
+            "https://ghfast.top/https://raw.githubusercontent.com/laih1/NEU-CampusRun/main/version.json"
+        ]
+        func tryNext(_ idx: Int) {
+            guard idx < urls.count, let u = URL(string: urls[idx]) else {
+                if !silent { showToast("检查更新失败，请稍后重试") }
+                return
+            }
+            var req = URLRequest(url: u, timeoutInterval: 5.0)
+            req.setValue("CampusRun/2.0", forHTTPHeaderField: "User-Agent")
+            URLSession.shared.dataTask(with: req) { [weak self] data, resp, _ in
+                guard let self = self else { return }
+                if let data = data,
+                   let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                   let ver = json["versionName"] as? String, !ver.isEmpty {
+                    let notes = (json["releaseNotes"] as? String) ?? "优化体验并修复已知问题"
+                    let page = (json["releasePageUrl"] as? String) ?? "https://github.com/laih1/NEU-CampusRun/releases/latest"
+                    DispatchQueue.main.async {
+                        if ver.compare(Self.currentAppVersion, options: .numeric) == .orderedDescending {
+                            self.availableUpdateVersion = ver
+                            self.availableUpdateNotes = notes
+                            self.availableUpdateUrl = page
+                        } else if !silent {
+                            self.showToast("当前已是最新版本 v\(Self.currentAppVersion)")
+                        }
+                    }
+                } else {
+                    tryNext(idx + 1)
+                }
+            }.resume()
+        }
+        tryNext(0)
     }
 }
