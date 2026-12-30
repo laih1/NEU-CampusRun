@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         校园乐跑助手 iOS Safari 版
 // @namespace    com.yg.campusrun.ios.safari
-// @version      2.1.0
+// @version      1.1.0
 // @description  iOS Safari 专用：逆时针操场轨迹模拟定位 + 摄像头点位过滤 + 配速距离控制
 // @author       CampusRun
 // @homepageURL  https://github.com/laih1/NEU-CampusRun
