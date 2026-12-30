@@ -168,7 +168,7 @@ struct ContentView: View {
             Text("确定要删除「\(pendingDeleteSpot?.name ?? "")」吗？内置操场可在设置页随时恢复。")
         }
         .alert("发现新版本 v\(store.availableUpdateVersion ?? "")", isPresented: Binding(
-            get: { store.availableUpdateVersion != nil && !showSettings },
+            get: { store.availableUpdateVersion != nil && !showSettingsPage },
             set: { if !$0 { store.availableUpdateVersion = nil } }
         )) {
             if let u = URL(string: store.availableUpdateUrl) {
