@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         校园乐跑助手 iOS Safari 版
 // @namespace    com.yg.campusrun.ios.safari
-// @version      1.1.0
+// @version      1.2.0
 // @description  iOS Safari 专用：逆时针操场轨迹模拟定位 + 摄像头点位过滤 + 配速距离控制
 // @author       CampusRun
 // @homepageURL  https://github.com/laih1/NEU-CampusRun
@@ -1439,7 +1439,7 @@
   }
 
   // 自动检查脚本更新（发现新版本时弹窗提醒）
-  var SCRIPT_VER = '1.1.0';
+  var SCRIPT_VER = '1.2.0';
   function cmpVer(a, b) {
     var pa = String(a || '0').split('.'), pb = String(b || '0').split('.');
     for (var i = 0; i < Math.max(pa.length, pb.length); i++) {

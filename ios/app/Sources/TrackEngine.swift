@@ -625,7 +625,7 @@ final class RunStore: ObservableObject {
     }
 
     // MARK: - 自动检查更新
-    static let currentAppVersion = "1.1"
+    static let currentAppVersion = "1.2"
 
     func checkForUpdate(silent: Bool) {
         let ts = Int(Date().timeIntervalSince1970 / 60)
